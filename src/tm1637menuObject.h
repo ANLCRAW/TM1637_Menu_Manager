@@ -4,6 +4,9 @@
 #include <Arduino.h>
 #include <stdint.h>
 
+typedef bool (*MenuValueLoadCallback)(const char* key, int32_t& valueOut);
+typedef bool (*MenuValueSaveCallback)(const char* key, int32_t value);
+
 #ifndef TM1637_MENU_MAX_SUBMENUS
 #define TM1637_MENU_MAX_SUBMENUS 16
 #endif
@@ -64,6 +67,21 @@ public:
     bool getStopAtMaxBeforeWrap() const;
     void clearValueWrapLock();
 
+    // v2.1.0 lightweight storage binding. The callbacks can wrap Preferences,
+    // EEPROM, NVS, SD, LittleFS, or any project-owned settings object.
+    void bindStorage(const char* key,
+                     MenuValueLoadCallback loadCallback,
+                     MenuValueSaveCallback saveCallback,
+                     bool loadNow = false);
+    void unbindStorage();
+    bool loadValueFromStorage();
+    bool saveValueToStorage(bool clearDirty = true);
+    const char* getStorageKey() const;
+    bool hasStorageBinding() const;
+    bool isValueDirty() const;
+    void setValueDirty(bool dirty);
+    void markValueClean();
+
 private:
     const char* _name;
     String _ownedName;
@@ -83,6 +101,11 @@ private:
     bool _wrapLockedMax;
     bool _wrapReadyMin;
     bool _wrapReadyMax;
+
+    const char* _storageKey;
+    MenuValueLoadCallback _loadCallback;
+    MenuValueSaveCallback _saveCallback;
+    bool _valueDirty;
 
     int32_t clampValue(int32_t value) const;
 };

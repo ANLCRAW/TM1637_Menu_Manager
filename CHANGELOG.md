@@ -1,111 +1,119 @@
 # Changelog
 
-All notable changes to this project are documented here.
+All notable changes to TM1637 Menu Manager are documented here.
+
+## [2.1.0] - 10-06-2026
+
+### Added
+
+- Added v2.1.0 display behavior helpers:
+  - `configureScrollingLabels()`
+  - `setScrollingLabelsEnabled()`
+  - `getScrollingLabelsEnabled()`
+  - `configureEditableValueBlink()`
+  - `setEditableValueBlinkEnabled()`
+  - `getEditableValueBlinkEnabled()`
+  - `showTemporaryMessage()`
+  - `clearTemporaryMessage()`
+  - `MenuDotMask` named dot masks
+  - `MenuManager::dotFromPosition()`
+  - `MenuManager::dots()`
+- Added v2.1.0 storage integration helpers:
+  - `MenuObject::bindStorage()`
+  - `MenuObject::unbindStorage()`
+  - `MenuObject::loadValueFromStorage()`
+  - `MenuObject::saveValueToStorage()`
+  - `MenuObject::getStorageKey()`
+  - `MenuObject::hasStorageBinding()`
+  - `MenuObject::isValueDirty()`
+  - `MenuObject::setValueDirty()`
+  - `MenuObject::markValueClean()`
+  - `MenuManager::saveCurrentValueToStorage()`
+  - `MenuManager::loadCurrentValueFromStorage()`
+  - `MenuManager::saveAllDirtyValues()`
+  - `MenuManager::saveAllValuesToStorage()`
+  - `MenuManager::loadAllValuesFromStorage()`
+  - `MenuManager::configureUseStorage()`
+  - `MenuManager::getUseStorage()`
+  - `MenuManager::configureShowTemporaryMessageOnSave()`
+  - `MenuManager::clearShowTemporaryMessageOnSave()`
+- Added built-in automatic storage backend: ESP32 uses NVS/Preferences; Arduino/AVR uses EEPROM records.
+- Added optional save feedback message that is disabled by default and enabled with `configureShowTemporaryMessageOnSave("SAVE", 700)`.
+- Added one example for every v2.1.0 roadmap bit:
+  - `examples/scrollingLabels/ScrollingLabels.cpp`
+  - `examples/editableValueBlink/EditableValueBlink.cpp`
+  - `examples/dotAbstraction/DotAbstraction.cpp`
+  - `examples/temporaryMessage/TemporaryMessage.cpp`
+  - `examples/storageBinding/StorageBinding.cpp`
+  - `examples/settingsSync/SettingsSync.cpp`
+  - `examples/dirtyFlag/DirtyFlag.cpp`
+  - `examples/saveOnLeave/SaveOnLeave.cpp`
+  - `examples/automaticStorage/AutomaticStorage.cpp`
+
+### Changed
+
+- Bumped version macros and metadata to `2.1.0`.
+- Updated README, ROADMAP, `keywords.txt`, and `library.properties` for the v2.1.0 feature set.
+- Value items now track a dirty flag when `setValue()`, `incrementValue()`, or `decrementValue()` changes the value.
+- Long menu labels can now be displayed with a non-blocking 4-character scroll window.
+- Temporary messages now allow save/error/done feedback without using `delay()`.
+
+### Compatibility
+
+- v2.1.0 is intended to remain compatible with v2.0.2 sketches.
+- Storage helpers are optional. With `configureUseStorage(true)`, ESP32 uses NVS/Preferences and Arduino/AVR uses EEPROM. Custom callbacks with `bindStorage()` still override the built-in backend per value item.
 
 ## [2.0.2] - 10-06-2026
 
 ### Added
 
-- Built-in non-blocking button helper through `configureButtonInput()` and `updateButtonsNonBlocking()`.
-- Configurable held-button repeat speed through `configureButtonRepeat()`.
-- Public `repeatHeldButton()` helper for projects that want to reuse the repeat timing logic.
-- Edge-triggered ENTER/BACK behavior in the built-in button helper, so holding ENTER cannot repeatedly enter/exit the menu.
-- Per-value wrap support through `MenuObject::setValueWrap()`.
-- Stop-before-wrap support through `MenuObject::configureValueStopBeforeWrap()`. This lets a value stop at min/max while held, then wrap only after release and a new press.
-- Non-blocking blinking dot support through `configureBlinkingDot()`, `setBlinkingDotEnabled()`, and `clearBlinkingDot()`.
-- New examples: `nonBlockingButtons`, `valueWrap`, `stopBeforeWrap`, and `blinkingDot`.
+- Added built-in non-blocking `TM16xxButtons` handling:
+  - `configureButtonInput()`
+  - `updateButtonsNonBlocking()`
+  - `configureButtonRepeat()`
+  - `setButtonInputEnabled()`
+  - `repeatHeldButton()`
+- Added edge-triggered ENTER/BACK behavior in the built-in button helper.
+- Added repeat-on-hold behavior for UP/DOWN.
+- Added per-value wrapping with `MenuObject::setValueWrap()`.
+- Added stop-before-wrap behavior with `MenuObject::configureValueStopBeforeWrap()`.
+- Extended `bindValue()` with wrap and pause-before-wrap parameters.
+- Added non-blocking blinking dot support:
+  - `configureBlinkingDot()`
+  - `setBlinkingDotEnabled()`
+  - `clearBlinkingDot()`
+  - `getBlinkingDotEnabled()`
+  - `getBlinkingDotState()`
+- Added pointer-driven blinking dot state and optional `blinkWhenSleep` behavior.
 
 ### Changed
 
-### Updated in same-version patch
-
-- Extended `MenuObject::bindValue()` with optional `valueWrap`, `pauseBeforeWrapAtMin`, and `pauseBeforeWrapAtMax` arguments.
-- Kept `setValueWrap()` and `configureValueStopBeforeWrap()` for backwards-compatible separate configuration.
-- Added optional live-state pointer support to `configureBlinkingDot()`, for example `configureBlinkingDot(0x01, 500, true, &dmxPresent)`.
-- Made `setBlinkingDotEnabled(dmxPresent)` safe to call every loop without resetting the blink timer continuously.
-- Expanded the `valueWrap`, `stopBeforeWrap`, and `blinkingDot` examples with more comments and real project style usage notes.
-- Added optional `blinkWhenSleep` support to `configureBlinkingDot()`, for example `configureBlinkingDot(0x01, 500, true, &dmxPresent, true)`.
-- Updated the `blinkingDot` example to demonstrate display timeout/sleep while the status dot keeps blinking.
-
-- Updated button examples to use non-blocking `updateButtonsNonBlocking()` instead of manual `delay()` debounce.
-- Updated README, ROADMAP, `keywords.txt`, and `library.properties` for v2.0.2.
-
-### Notes
-
-- v2.0.2 remains compatible with v2.0.1 menu trees.
-- Built-in button handling is optional. Existing sketches can keep calling `enterMenu()`, `exitMenu()`, `nextItem()`, and `previousItem()` manually.
+- Made `setBlinkingDotEnabled(dmxPresent)` safe to call every loop without restarting the blink timer.
+- Removed `delay()` from the updated button/value examples.
 
 ## [2.0.1] - 10-06-2026
 
 ### Added
 
-- Optional callbacks for menu enter, menu leave, and value-change events.
-- Built-in numeric value item helper through `MenuObject::bindValue()`.
-- `incrementCurrentValue()`, `decrementCurrentValue()`, `setCurrentValue()`, and `showCurrentValue()` helpers in `MenuManager`.
-- Optional wrap/no-wrap navigation through `setNavigationWrap()`.
-- Long-press acceleration helper through `getAccelerationSteps()`.
-- Configurable display timeout helper through `configureDisplayTimeout()` and `tick()`.
-- Configurable idle jump helper through `configureIdleJump()` and `tick()`.
-- `notifyActivity()` and `isDisplaySleeping()` helpers for external button/display handling.
-- New examples for value editing, 3-button navigation, and 4-button navigation.
-
-### Changed
-
-- Updated README with v2.0.1 API documentation and examples.
-- Updated ROADMAP to mark the v2.0.1 usability-helper goals as completed.
-- Updated `library.properties` to version 2.0.1.
-- Updated `keywords.txt` with new public methods, callback types, and idle constants.
-
-### Notes
-
-- The default navigation behavior still wraps around, matching v2.0.0 behavior.
-- Value helpers are optional. Existing manual value-menu code still works.
-- The display timeout and idle jump helpers only run when the sketch calls `menu.tick()` from `loop()`.
+- Added optional callbacks for menu enter, menu leave, and value-change events.
+- Added numeric value binding with `bindValue()`.
+- Added `incrementCurrentValue()`, `decrementCurrentValue()`, and `setCurrentValue()`.
+- Added optional navigation wrap/no-wrap mode.
+- Added `getAccelerationSteps()` for long-press acceleration.
+- Added display timeout and idle jump helpers.
+- Added 3-button and 4-button examples.
 
 ## [2.0.0] - 10-06-2026
 
 ### Changed
 
-- Reworked the internal menu label storage for lower memory use and faster access.
-- `MenuObject::getName()` now returns `const char*` instead of `String`.
-- Navigation methods now return `bool` to indicate whether a movement happened.
-- Replaced wider navigation indexes with `uint8_t` values.
-- Reworked `jumpToMenu()` so it selects the requested target item in its parent menu.
-- Renamed compile-time debug options to `TM1637_MENU_DEBUG` and `TM1637_MENU_DEBUG_EXTRA`.
-- Updated examples to match the v2 API.
-- Updated `library.properties` metadata for v2.0.0.
+- Reworked the v1.1 library into a lighter v2 core.
+- Replaced normal `String` label storage with `const char*` label storage.
+- Kept a compatibility constructor for sketches that still pass Arduino `String` objects.
+- Added display redraw caching.
+- Reworked menu stack handling with small integer indexes.
+- Added version macros.
 
-### Added
+### Documentation
 
-- `TM1637_MENU_MANAGER_VERSION` and numeric version macros.
-- Configurable `TM1637_MENU_MAX_SUBMENUS`.
-- Configurable `TM1637_MENU_MAX_DEPTH`.
-- Optional display redraw cache with `TM1637_MENU_ENABLE_DISPLAY_CACHE`.
-- `forceRefresh()` to force a TM1637 redraw after display reconfiguration.
-- `resetToRoot()` helper.
-- `getRootMenu()`, `getCurrentContainer()`, and `getDepth()` helpers.
-- `MenuObject::getNameString()` for compatibility with code that still needs `String`.
-- `MenuObject::setName()`, `setDot()`, `setSubMenu()`, `clearSubMenus()`, and `hasSubMenus()`.
-- `ROADMAP.md`.
-
-### Fixed
-
-- Stack initialization now uses the configured maximum depth instead of a hardcoded smaller value.
-- Bounds checks are stricter for submenu indexes and navigation depth.
-- Repeated display writes with identical text/dot can now be skipped.
-- The manager no longer relies on the current menu as a temporary root when jumping.
-
-### Breaking / migration notes
-
-- Code using `getName().c_str()` must be changed to `getName()`.
-- Code that requires a `String` can use `getNameString()`.
-- Deep trees above the default depth of 8 need `-DTM1637_MENU_MAX_DEPTH=<value>`.
-
-## [1.x] - Previous releases
-
-### Existing behavior
-
-- Basic hierarchical menu navigation.
-- TM1637 display output through `setDisplayToString()`.
-- Stack-based enter/exit handling.
-- Direct `jumpToMenu()` support.
+- Added README, ROADMAP, CHANGELOG, and keywords updates for the v2 line.

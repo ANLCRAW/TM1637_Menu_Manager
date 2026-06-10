@@ -8,10 +8,16 @@
 #include <stdint.h>
 #include "tm1637menuObject.h"
 
-#define TM1637_MENU_MANAGER_VERSION "2.0.2"
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
+#include <Preferences.h>
+#else
+#include <EEPROM.h>
+#endif
+
+#define TM1637_MENU_MANAGER_VERSION "2.1.0"
 #define TM1637_MENU_MANAGER_VERSION_MAJOR 2
-#define TM1637_MENU_MANAGER_VERSION_MINOR 0
-#define TM1637_MENU_MANAGER_VERSION_PATCH 2
+#define TM1637_MENU_MANAGER_VERSION_MINOR 1
+#define TM1637_MENU_MANAGER_VERSION_PATCH 0
 
 #ifndef TM1637_MENU_MAX_DEPTH
 #define TM1637_MENU_MAX_DEPTH 8
@@ -23,6 +29,10 @@
 
 #ifndef TM1637_MENU_TEXT_CACHE_SIZE
 #define TM1637_MENU_TEXT_CACHE_SIZE 12
+#endif
+
+#ifndef TM1637_MENU_EEPROM_SIZE
+#define TM1637_MENU_EEPROM_SIZE 512
 #endif
 
 #ifndef TM1637_MENU_DEBUG
@@ -66,6 +76,25 @@ class MenuManager;
 typedef void (*MenuEventCallback)(MenuManager& manager, MenuObject* item);
 typedef void (*MenuValueCallback)(MenuManager& manager, MenuObject* item, int32_t value);
 
+// Human-readable TM1637 dot/colon masks. These map to the raw dot mask used by
+// TM16xx/TM1637, but sketches can use names instead of magic numbers.
+enum MenuDotMask : uint8_t {
+    MENU_DOT_NONE = 0x00,
+    MENU_DOT_1    = 0x01,
+    MENU_DOT_2    = 0x02,
+    MENU_DOT_3    = 0x04,
+    MENU_DOT_4    = 0x08,
+    MENU_DOT_ALL  = 0x0F,
+
+    // Common readable aliases. For many DMX fixtures the first dot is used as
+    // the DMX-present indicator. The left/center/right aliases are display
+    // layout names, not bit-order names.
+    MENU_DOT_DMX    = MENU_DOT_1,
+    MENU_DOT_RIGHT  = MENU_DOT_2,
+    MENU_DOT_CENTER = MENU_DOT_3,
+    MENU_DOT_LEFT   = MENU_DOT_4
+};
+
 enum MenuIdleAction : uint8_t {
     MENU_IDLE_NONE = 0,
     MENU_IDLE_DARK_SCREEN,
@@ -105,6 +134,23 @@ public:
     bool showCurrentValue();
     void clearCurrentValueWrapLock();
 
+    bool saveCurrentValueToStorage(bool clearDirty = true);
+    bool loadCurrentValueFromStorage();
+    uint8_t saveAllDirtyValues(bool clearDirty = true);
+    uint8_t saveAllValuesToStorage(bool clearDirty = true);
+    uint8_t loadAllValuesFromStorage();
+
+    // v2.1.0 patch: automatic internal storage backend. ESP32 uses NVS
+    // Preferences; Arduino/AVR uses EEPROM records. When enabled, values are
+    // loaded by configureUseStorage(..., loadNow=true) and dirty values are
+    // saved automatically when the user leaves a value item.
+    void configureUseStorage(bool enabled, const char* storageNamespace = "tm1637menu", bool loadNow = true);
+    bool getUseStorage() const;
+    void configureShowTemporaryMessageOnSave(const char* text = "SAVE",
+                                             uint16_t durationMs = 700,
+                                             uint8_t dot = MENU_DOT_NONE);
+    void clearShowTemporaryMessageOnSave();
+
     void setNavigationWrap(bool enabled);
     bool getNavigationWrap() const;
 
@@ -132,6 +178,23 @@ public:
     MenuButtonAction updateButtonsNonBlocking(uint32_t nowMs = millis());
     MenuButtonAction updateButtonsNonBlocking(uint32_t pressedMask, uint32_t nowMs);
     bool repeatHeldButton(MenuButtonAction action, bool isHeld, uint32_t nowMs);
+
+    void configureScrollingLabels(uint16_t intervalMs = 350, bool enabled = true);
+    void setScrollingLabelsEnabled(bool enabled);
+    bool getScrollingLabelsEnabled() const;
+
+    void configureEditableValueBlink(uint16_t intervalMs = 350, bool enabled = true);
+    void setEditableValueBlinkEnabled(bool enabled);
+    bool getEditableValueBlinkEnabled() const;
+
+    static uint8_t dotFromPosition(uint8_t position);
+    static uint8_t dots(MenuDotMask dotMask);
+
+    void showTemporaryMessage(const char* text,
+                              uint16_t durationMs = 1000,
+                              uint8_t dot = MENU_DOT_NONE,
+                              bool returnToMenu = true);
+    void clearTemporaryMessage(bool restoreMenu = true);
 
     void configureDisplayTimeout(uint32_t timeoutMs, bool wakeToRoot = false);
     void clearDisplayTimeout();
@@ -204,6 +267,36 @@ private:
     const bool* _blinkActiveWhen;
     bool _blinkWhenSleep;
 
+    bool _scrollEnabled;
+    uint16_t _scrollIntervalMs;
+    uint32_t _lastScrollMs;
+    const char* _scrollText;
+    uint8_t _scrollOffset;
+    uint8_t _scrollDot;
+
+    bool _valueBlinkEnabled;
+    uint16_t _valueBlinkIntervalMs;
+    uint32_t _lastValueBlinkMs;
+    bool _valueBlinkState;
+
+    bool _temporaryMessageActive;
+    char _temporaryMessage[TM1637_MENU_TEXT_CACHE_SIZE];
+    uint8_t _temporaryDot;
+    uint32_t _temporaryMessageUntilMs;
+    bool _temporaryReturnToMenu;
+
+    bool _useStorage;
+    bool _storageReady;
+    char _storageNamespace[16];
+    bool _showSaveMessage;
+    char _saveMessage[TM1637_MENU_TEXT_CACHE_SIZE];
+    uint16_t _saveMessageDurationMs;
+    uint8_t _saveMessageDot;
+
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
+    Preferences _preferences;
+#endif
+
 #if TM1637_MENU_ENABLE_DISPLAY_CACHE
     char _lastText[TM1637_MENU_TEXT_CACHE_SIZE];
     uint8_t _lastDot;
@@ -220,6 +313,22 @@ private:
     void releaseButtonState();
     bool blinkConditionActive() const;
     uint8_t activeBlinkDot() const;
+    void resetScrollState();
+    void showScrolledText(const char* text, uint8_t dot, bool restart);
+    void updateScroll(uint32_t nowMs);
+    bool valueBlinkVisible() const;
+    uint8_t saveDirtyValuesRecursive(MenuObject* item, bool onlyDirty, bool clearDirty);
+    uint8_t loadValuesRecursive(MenuObject* item);
+    bool saveValueWithStorage(MenuObject* item, bool clearDirty, bool showMessage);
+    bool loadValueWithStorage(MenuObject* item);
+    bool ensureStorageReady();
+    bool writeDefaultStorage(uint32_t hash, int32_t value);
+    bool readDefaultStorage(uint32_t hash, int32_t& valueOut);
+    uint32_t storageHashForItem(MenuObject* target) const;
+    bool storageHashForItemRecursive(MenuObject* parent, MenuObject* target, uint32_t hash, uint32_t& hashOut) const;
+    static uint32_t storageHashUpdate(uint32_t hash, const char* text);
+    static uint32_t storageHashUpdateByte(uint32_t hash, uint8_t value);
+    void showSaveMessageIfConfigured();
 
     bool findMenuPath(MenuObject* root,
                       MenuObject* target,

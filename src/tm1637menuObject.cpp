@@ -17,7 +17,11 @@ MenuObject::MenuObject(const char* name, uint8_t dot)
       _wrapLockedMin(false),
       _wrapLockedMax(false),
       _wrapReadyMin(false),
-      _wrapReadyMax(false) {
+      _wrapReadyMax(false),
+      _storageKey(nullptr),
+      _loadCallback(nullptr),
+      _saveCallback(nullptr),
+      _valueDirty(false) {
     for (uint8_t i = 0; i < TM1637_MENU_MAX_SUBMENUS; ++i) {
         _subMenus[i] = nullptr;
     }
@@ -39,7 +43,11 @@ MenuObject::MenuObject(const String& name, uint8_t dot)
       _wrapLockedMin(false),
       _wrapLockedMax(false),
       _wrapReadyMin(false),
-      _wrapReadyMax(false) {
+      _wrapReadyMax(false),
+      _storageKey(nullptr),
+      _loadCallback(nullptr),
+      _saveCallback(nullptr),
+      _valueDirty(false) {
     _name = _ownedName.c_str();
     for (uint8_t i = 0; i < TM1637_MENU_MAX_SUBMENUS; ++i) {
         _subMenus[i] = nullptr;
@@ -144,6 +152,7 @@ void MenuObject::bindValue(int32_t* value,
     _wrapLockedMax = false;
     _wrapReadyMin = false;
     _wrapReadyMax = false;
+    _valueDirty = false;
 
     if (_value) {
         *_value = clampValue(*_value);
@@ -169,6 +178,7 @@ bool MenuObject::setValue(int32_t value) {
     }
 
     *_value = clamped;
+    _valueDirty = true;
     _wrapLockedMin = false;
     _wrapLockedMax = false;
     _wrapReadyMin = false;
@@ -193,6 +203,7 @@ bool MenuObject::incrementValue(uint8_t steps) {
             return false;
         }
         *_value = _minValue;
+        _valueDirty = true;
         _wrapLockedMin = false;
         _wrapLockedMax = false;
         _wrapReadyMin = false;
@@ -210,6 +221,7 @@ bool MenuObject::incrementValue(uint8_t steps) {
     }
 
     *_value = next;
+    _valueDirty = true;
     _wrapLockedMin = false;
     _wrapLockedMax = false;
     _wrapReadyMin = false;
@@ -234,6 +246,7 @@ bool MenuObject::decrementValue(uint8_t steps) {
             return false;
         }
         *_value = _maxValue;
+        _valueDirty = true;
         _wrapLockedMin = false;
         _wrapLockedMax = false;
         _wrapReadyMin = false;
@@ -251,6 +264,7 @@ bool MenuObject::decrementValue(uint8_t steps) {
     }
 
     *_value = next;
+    _valueDirty = true;
     _wrapLockedMin = false;
     _wrapLockedMax = false;
     _wrapReadyMin = false;
@@ -333,6 +347,81 @@ void MenuObject::clearValueWrapLock() {
     }
     _wrapLockedMin = false;
     _wrapLockedMax = false;
+}
+
+
+void MenuObject::bindStorage(const char* key,
+                             MenuValueLoadCallback loadCallback,
+                             MenuValueSaveCallback saveCallback,
+                             bool loadNow) {
+    _storageKey = key;
+    _loadCallback = loadCallback;
+    _saveCallback = saveCallback;
+    if (loadNow) {
+        loadValueFromStorage();
+    }
+}
+
+void MenuObject::unbindStorage() {
+    _storageKey = nullptr;
+    _loadCallback = nullptr;
+    _saveCallback = nullptr;
+}
+
+bool MenuObject::loadValueFromStorage() {
+    if (!_value || !_storageKey || !_loadCallback) {
+        return false;
+    }
+
+    int32_t loaded = *_value;
+    if (!_loadCallback(_storageKey, loaded)) {
+        return false;
+    }
+
+    int32_t clamped = clampValue(loaded);
+    bool changed = (*_value != clamped);
+    *_value = clamped;
+    _valueDirty = false;
+    _wrapLockedMin = false;
+    _wrapLockedMax = false;
+    _wrapReadyMin = false;
+    _wrapReadyMax = false;
+    return changed;
+}
+
+bool MenuObject::saveValueToStorage(bool clearDirty) {
+    if (!_value || !_storageKey || !_saveCallback) {
+        return false;
+    }
+
+    if (!_saveCallback(_storageKey, *_value)) {
+        return false;
+    }
+
+    if (clearDirty) {
+        _valueDirty = false;
+    }
+    return true;
+}
+
+const char* MenuObject::getStorageKey() const {
+    return _storageKey ? _storageKey : "";
+}
+
+bool MenuObject::hasStorageBinding() const {
+    return _value != nullptr && _storageKey != nullptr && _saveCallback != nullptr;
+}
+
+bool MenuObject::isValueDirty() const {
+    return _valueDirty;
+}
+
+void MenuObject::setValueDirty(bool dirty) {
+    _valueDirty = dirty;
+}
+
+void MenuObject::markValueClean() {
+    _valueDirty = false;
 }
 
 int32_t MenuObject::clampValue(int32_t value) const {

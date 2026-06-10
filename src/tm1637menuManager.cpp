@@ -1,5 +1,6 @@
 #include "tm1637menuManager.h"
 #include <string.h>
+#include <stdio.h>
 
 MenuManager::MenuManager(TM1637* display, MenuObject* rootMenu)
     : _display(display),
@@ -29,7 +30,26 @@ MenuManager::MenuManager(TM1637* display, MenuObject* rootMenu)
       _blinkEnabled(false),
       _blinkState(false),
       _blinkActiveWhen(nullptr),
-      _blinkWhenSleep(false) {
+      _blinkWhenSleep(false),
+      _scrollEnabled(false),
+      _scrollIntervalMs(350),
+      _lastScrollMs(0),
+      _scrollText(nullptr),
+      _scrollOffset(0),
+      _scrollDot(0),
+      _valueBlinkEnabled(false),
+      _valueBlinkIntervalMs(350),
+      _lastValueBlinkMs(0),
+      _valueBlinkState(true),
+      _temporaryMessageActive(false),
+      _temporaryDot(0),
+      _temporaryMessageUntilMs(0),
+      _temporaryReturnToMenu(true),
+      _useStorage(false),
+      _storageReady(false),
+      _showSaveMessage(false),
+      _saveMessageDurationMs(700),
+      _saveMessageDot(MENU_DOT_NONE) {
     for (uint8_t i = 0; i < TM1637_MENU_MAX_DEPTH; ++i) {
         _menuStack[i] = nullptr;
         _indexStack[i] = 0;
@@ -41,6 +61,11 @@ MenuManager::MenuManager(TM1637* display, MenuObject* rootMenu)
         _buttonPressedAt[i] = 0;
         _buttonLastRepeatAt[i] = 0;
     }
+    _temporaryMessage[0] = '\0';
+    strncpy(_storageNamespace, "tm1637menu", sizeof(_storageNamespace) - 1);
+    _storageNamespace[sizeof(_storageNamespace) - 1] = '\0';
+    strncpy(_saveMessage, "SAVE", sizeof(_saveMessage) - 1);
+    _saveMessage[sizeof(_saveMessage) - 1] = '\0';
 
 #if TM1637_MENU_ENABLE_DISPLAY_CACHE
     _lastText[0] = '\0';
@@ -381,6 +406,73 @@ void MenuManager::clearCurrentValueWrapLock() {
     }
 }
 
+
+
+bool MenuManager::saveCurrentValueToStorage(bool clearDirty) {
+    MenuObject* item = getCurrentMenu();
+    return saveValueWithStorage(item, clearDirty, true);
+}
+
+bool MenuManager::loadCurrentValueFromStorage() {
+    MenuObject* item = getCurrentMenu();
+    if (!item) {
+        return false;
+    }
+    bool changed = loadValueWithStorage(item);
+    if (changed) {
+        fireValueChange(item);
+    }
+    showCurrentMenu();
+    return changed;
+}
+
+uint8_t MenuManager::saveAllDirtyValues(bool clearDirty) {
+    return saveDirtyValuesRecursive(_rootMenu, true, clearDirty);
+}
+
+uint8_t MenuManager::saveAllValuesToStorage(bool clearDirty) {
+    return saveDirtyValuesRecursive(_rootMenu, false, clearDirty);
+}
+
+uint8_t MenuManager::loadAllValuesFromStorage() {
+    uint8_t changed = loadValuesRecursive(_rootMenu);
+    showCurrentMenu();
+    return changed;
+}
+
+void MenuManager::configureUseStorage(bool enabled, const char* storageNamespace, bool loadNow) {
+    _useStorage = enabled;
+    if (storageNamespace && storageNamespace[0] != '\0') {
+        strncpy(_storageNamespace, storageNamespace, sizeof(_storageNamespace) - 1);
+        _storageNamespace[sizeof(_storageNamespace) - 1] = '\0';
+    }
+
+    if (!_useStorage) {
+        return;
+    }
+
+    if (ensureStorageReady() && loadNow) {
+        loadAllValuesFromStorage();
+    }
+}
+
+bool MenuManager::getUseStorage() const {
+    return _useStorage;
+}
+
+void MenuManager::configureShowTemporaryMessageOnSave(const char* text, uint16_t durationMs, uint8_t dot) {
+    const char* safeText = text ? text : "";
+    strncpy(_saveMessage, safeText, sizeof(_saveMessage) - 1);
+    _saveMessage[sizeof(_saveMessage) - 1] = '\0';
+    _saveMessageDurationMs = durationMs;
+    _saveMessageDot = dot;
+    _showSaveMessage = (_saveMessage[0] != '\0' && durationMs > 0);
+}
+
+void MenuManager::clearShowTemporaryMessageOnSave() {
+    _showSaveMessage = false;
+}
+
 void MenuManager::setNavigationWrap(bool enabled) {
     _navigationWrap = enabled;
 }
@@ -521,6 +613,92 @@ bool MenuManager::repeatHeldButton(MenuButtonAction action, bool isHeld, uint32_
     return true;
 }
 
+
+
+void MenuManager::configureScrollingLabels(uint16_t intervalMs, bool enabled) {
+    _scrollIntervalMs = (intervalMs == 0) ? 1 : intervalMs;
+    _scrollEnabled = enabled;
+    resetScrollState();
+    forceRefresh();
+    showCurrentMenu();
+}
+
+void MenuManager::setScrollingLabelsEnabled(bool enabled) {
+    if (_scrollEnabled == enabled) {
+        return;
+    }
+    _scrollEnabled = enabled;
+    resetScrollState();
+    forceRefresh();
+    showCurrentMenu();
+}
+
+bool MenuManager::getScrollingLabelsEnabled() const {
+    return _scrollEnabled;
+}
+
+void MenuManager::configureEditableValueBlink(uint16_t intervalMs, bool enabled) {
+    _valueBlinkIntervalMs = (intervalMs == 0) ? 1 : intervalMs;
+    _valueBlinkEnabled = enabled;
+    _valueBlinkState = true;
+    _lastValueBlinkMs = millis();
+    forceRefresh();
+    showCurrentMenu();
+}
+
+void MenuManager::setEditableValueBlinkEnabled(bool enabled) {
+    if (_valueBlinkEnabled == enabled) {
+        return;
+    }
+    _valueBlinkEnabled = enabled;
+    _valueBlinkState = true;
+    _lastValueBlinkMs = millis();
+    forceRefresh();
+    showCurrentMenu();
+}
+
+bool MenuManager::getEditableValueBlinkEnabled() const {
+    return _valueBlinkEnabled;
+}
+
+uint8_t MenuManager::dotFromPosition(uint8_t position) {
+    if (position == 0 || position > 4) {
+        return MENU_DOT_NONE;
+    }
+    return static_cast<uint8_t>(1U << (position - 1));
+}
+
+uint8_t MenuManager::dots(MenuDotMask dotMask) {
+    return static_cast<uint8_t>(dotMask);
+}
+
+void MenuManager::showTemporaryMessage(const char* text,
+                                       uint16_t durationMs,
+                                       uint8_t dot,
+                                       bool returnToMenu) {
+    const char* safeText = text ? text : "";
+    strncpy(_temporaryMessage, safeText, TM1637_MENU_TEXT_CACHE_SIZE - 1);
+    _temporaryMessage[TM1637_MENU_TEXT_CACHE_SIZE - 1] = '\0';
+    _temporaryDot = dot;
+    _temporaryReturnToMenu = returnToMenu;
+    _temporaryMessageUntilMs = millis() + durationMs;
+    _temporaryMessageActive = true;
+    resetScrollState();
+    showText(_temporaryMessage, static_cast<uint8_t>(_temporaryDot | activeBlinkDot()));
+}
+
+void MenuManager::clearTemporaryMessage(bool restoreMenu) {
+    if (!_temporaryMessageActive) {
+        return;
+    }
+    _temporaryMessageActive = false;
+    _temporaryMessage[0] = '\0';
+    forceRefresh();
+    if (restoreMenu) {
+        showCurrentMenu();
+    }
+}
+
 void MenuManager::configureDisplayTimeout(uint32_t timeoutMs, bool wakeToRoot) {
     _displayTimeoutMs = timeoutMs;
     _wakeToRoot = wakeToRoot;
@@ -549,6 +727,29 @@ void MenuManager::clearIdleJump() {
 }
 
 void MenuManager::tick(uint32_t nowMs) {
+    if (_temporaryMessageActive && nowMs >= _temporaryMessageUntilMs) {
+        bool restore = _temporaryReturnToMenu;
+        _temporaryMessageActive = false;
+        _temporaryMessage[0] = '\0';
+        if (restore && !_displaySleeping) {
+            forceRefresh();
+            showCurrentMenu();
+        }
+    }
+
+    updateScroll(nowMs);
+
+    MenuObject* visibleItem = getCurrentMenu();
+    if (_valueBlinkEnabled && visibleItem && visibleItem->isValueItem() &&
+        _valueBlinkIntervalMs > 0 && nowMs - _lastValueBlinkMs >= _valueBlinkIntervalMs) {
+        _lastValueBlinkMs = nowMs;
+        _valueBlinkState = !_valueBlinkState;
+        if (!_displaySleeping && !_temporaryMessageActive) {
+            forceRefresh();
+            showCurrentMenu();
+        }
+    }
+
     const bool blinkActive = blinkConditionActive();
     if (_blinkEnabled && !blinkActive && _blinkState) {
         _blinkState = false;
@@ -703,10 +904,18 @@ void MenuManager::notifyActivity() {
 }
 
 void MenuManager::showCurrentMenu(bool dmxDot) {
+    if (_temporaryMessageActive) {
+        showText(_temporaryMessage, static_cast<uint8_t>(_temporaryDot | activeBlinkDot()));
+        return;
+    }
     showMenuObject(getCurrentMenu(), dmxDot);
 }
 
 void MenuManager::showCurrentScriptMenu(bool dmxDot) {
+    if (_temporaryMessageActive) {
+        showText(_temporaryMessage, static_cast<uint8_t>(_temporaryDot | activeBlinkDot()));
+        return;
+    }
     showMenuObject(_currentMenu, dmxDot);
 }
 
@@ -819,6 +1028,10 @@ bool MenuManager::applyButtonAction(MenuButtonAction action, uint32_t nowMs) {
                 return decrementCurrentValue(steps);
             case MENU_BUTTON_ENTER:
             case MENU_BUTTON_BACK:
+                if (_useStorage && current->isValueDirty()) {
+                    saveValueWithStorage(current, true, true);
+                }
+                fireLeave(current);
                 return exitMenu();
             case MENU_BUTTON_NONE:
             default:
@@ -855,6 +1068,302 @@ bool MenuManager::blinkConditionActive() const {
 
 uint8_t MenuManager::activeBlinkDot() const {
     return (_blinkEnabled && blinkConditionActive() && _blinkState) ? _blinkDot : 0;
+}
+
+
+void MenuManager::resetScrollState() {
+    _scrollText = nullptr;
+    _scrollOffset = 0;
+    _lastScrollMs = millis();
+}
+
+void MenuManager::showScrolledText(const char* text, uint8_t dot, bool restart) {
+    if (!text) {
+        showText("", dot);
+        return;
+    }
+
+    size_t len = strlen(text);
+    if (!_scrollEnabled || len <= 4) {
+        if (_scrollText != text) {
+            resetScrollState();
+        }
+        showText(text, dot);
+        return;
+    }
+
+    if (restart || _scrollText != text || _scrollDot != dot) {
+        _scrollText = text;
+        _scrollOffset = 0;
+        _scrollDot = dot;
+        _lastScrollMs = millis();
+    }
+
+    char window[5];
+    const uint8_t gap = 4;
+    uint8_t total = static_cast<uint8_t>(len + gap);
+    for (uint8_t i = 0; i < 4; ++i) {
+        uint8_t pos = static_cast<uint8_t>((_scrollOffset + i) % total);
+        window[i] = (pos < len) ? text[pos] : ' ';
+    }
+    window[4] = '\0';
+    showText(window, dot);
+}
+
+void MenuManager::updateScroll(uint32_t nowMs) {
+    if (!_scrollEnabled || !_scrollText || _temporaryMessageActive || _displaySleeping) {
+        return;
+    }
+
+    size_t len = strlen(_scrollText);
+    if (len <= 4 || nowMs - _lastScrollMs < _scrollIntervalMs) {
+        return;
+    }
+
+    _lastScrollMs = nowMs;
+    uint8_t total = static_cast<uint8_t>(len + 4);
+    _scrollOffset = static_cast<uint8_t>((_scrollOffset + 1) % total);
+    forceRefresh();
+    showScrolledText(_scrollText, _scrollDot, false);
+}
+
+bool MenuManager::valueBlinkVisible() const {
+    return !_valueBlinkEnabled || _valueBlinkState;
+}
+
+uint8_t MenuManager::saveDirtyValuesRecursive(MenuObject* item, bool onlyDirty, bool clearDirty) {
+    if (!item) {
+        return 0;
+    }
+
+    uint8_t saved = 0;
+    if (item->isValueItem() && (!onlyDirty || item->isValueDirty())) {
+        if (saveValueWithStorage(item, clearDirty, false)) {
+            ++saved;
+        }
+    }
+
+    for (uint8_t i = 0; i < item->getSubMenuCount(); ++i) {
+        saved += saveDirtyValuesRecursive(item->getSubMenu(i), onlyDirty, clearDirty);
+    }
+    return saved;
+}
+
+uint8_t MenuManager::loadValuesRecursive(MenuObject* item) {
+    if (!item) {
+        return 0;
+    }
+
+    uint8_t changed = 0;
+    if (item->isValueItem() && loadValueWithStorage(item)) {
+        ++changed;
+        fireValueChange(item);
+    }
+
+    for (uint8_t i = 0; i < item->getSubMenuCount(); ++i) {
+        changed += loadValuesRecursive(item->getSubMenu(i));
+    }
+    return changed;
+}
+
+bool MenuManager::saveValueWithStorage(MenuObject* item, bool clearDirty, bool showMessage) {
+    if (!item || !item->isValueItem()) {
+        return false;
+    }
+
+    bool saved = false;
+    if (item->hasStorageBinding()) {
+        saved = item->saveValueToStorage(clearDirty);
+    } else if (_useStorage && ensureStorageReady()) {
+        saved = writeDefaultStorage(storageHashForItem(item), item->getValue());
+        if (saved && clearDirty) {
+            item->markValueClean();
+        }
+    }
+
+    if (saved && showMessage) {
+        showSaveMessageIfConfigured();
+    }
+    return saved;
+}
+
+bool MenuManager::loadValueWithStorage(MenuObject* item) {
+    if (!item || !item->isValueItem()) {
+        return false;
+    }
+
+    if (item->hasStorageBinding()) {
+        return item->loadValueFromStorage();
+    }
+
+    if (!_useStorage || !ensureStorageReady()) {
+        return false;
+    }
+
+    int32_t storedValue = 0;
+    if (!readDefaultStorage(storageHashForItem(item), storedValue)) {
+        return false;
+    }
+
+    bool changed = item->setValue(storedValue);
+    item->markValueClean();
+    return changed;
+}
+
+bool MenuManager::ensureStorageReady() {
+    if (_storageReady) {
+        return true;
+    }
+
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
+    _storageReady = _preferences.begin(_storageNamespace, false);
+#else
+    #if defined(ESP8266)
+    EEPROM.begin(TM1637_MENU_EEPROM_SIZE);
+    #endif
+    _storageReady = true;
+#endif
+    return _storageReady;
+}
+
+bool MenuManager::writeDefaultStorage(uint32_t hash, int32_t value) {
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
+    char key[12];
+    snprintf(key, sizeof(key), "m%08lX", static_cast<unsigned long>(hash));
+    return _preferences.putInt(key, value) > 0;
+#else
+    struct Record {
+        uint32_t magic;
+        uint32_t hash;
+        int32_t value;
+    };
+    const uint32_t magic = 0x544D5631UL; // TMV1
+    const int recordSize = static_cast<int>(sizeof(Record));
+    int freeOffset = -1;
+
+    for (int offset = 0; offset + recordSize <= TM1637_MENU_EEPROM_SIZE; offset += recordSize) {
+        Record record;
+        EEPROM.get(offset, record);
+        if (record.magic == magic && record.hash == hash) {
+            if (record.value == value) {
+                return true;
+            }
+            record.value = value;
+            EEPROM.put(offset, record);
+            #if defined(ESP8266)
+            EEPROM.commit();
+            #endif
+            return true;
+        }
+        if (freeOffset < 0 && record.magic != magic) {
+            freeOffset = offset;
+        }
+    }
+
+    if (freeOffset < 0) {
+        return false;
+    }
+
+    Record record = { magic, hash, value };
+    EEPROM.put(freeOffset, record);
+    #if defined(ESP8266)
+    EEPROM.commit();
+    #endif
+    return true;
+#endif
+}
+
+bool MenuManager::readDefaultStorage(uint32_t hash, int32_t& valueOut) {
+#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
+    char key[12];
+    snprintf(key, sizeof(key), "m%08lX", static_cast<unsigned long>(hash));
+    if (!_preferences.isKey(key)) {
+        return false;
+    }
+    valueOut = _preferences.getInt(key, valueOut);
+    return true;
+#else
+    struct Record {
+        uint32_t magic;
+        uint32_t hash;
+        int32_t value;
+    };
+    const uint32_t magic = 0x544D5631UL; // TMV1
+    const int recordSize = static_cast<int>(sizeof(Record));
+
+    for (int offset = 0; offset + recordSize <= TM1637_MENU_EEPROM_SIZE; offset += recordSize) {
+        Record record;
+        EEPROM.get(offset, record);
+        if (record.magic == magic && record.hash == hash) {
+            valueOut = record.value;
+            return true;
+        }
+    }
+    return false;
+#endif
+}
+
+uint32_t MenuManager::storageHashForItem(MenuObject* target) const {
+    if (!target) {
+        return 0;
+    }
+    if (target->getStorageKey() && target->getStorageKey()[0] != '\0') {
+        return storageHashUpdate(2166136261UL, target->getStorageKey());
+    }
+
+    uint32_t hashOut = 0;
+    if (storageHashForItemRecursive(_rootMenu, target, storageHashUpdate(2166136261UL, _rootMenu ? _rootMenu->getName() : "root"), hashOut)) {
+        return hashOut;
+    }
+    // Last-resort fallback. Normally the item should be reachable from root.
+    return storageHashUpdate(2166136261UL, target->getName());
+}
+
+bool MenuManager::storageHashForItemRecursive(MenuObject* parent, MenuObject* target, uint32_t hash, uint32_t& hashOut) const {
+    if (!parent) {
+        return false;
+    }
+
+    if (parent == target) {
+        hashOut = hash;
+        return true;
+    }
+
+    for (uint8_t i = 0; i < parent->getSubMenuCount(); ++i) {
+        MenuObject* child = parent->getSubMenu(i);
+        if (!child) {
+            continue;
+        }
+        uint32_t childHash = hash;
+        childHash = storageHashUpdateByte(childHash, '/');
+        childHash = storageHashUpdate(childHash, child->getName());
+        childHash = storageHashUpdateByte(childHash, '#');
+        childHash = storageHashUpdateByte(childHash, i);
+        if (storageHashForItemRecursive(child, target, childHash, hashOut)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+uint32_t MenuManager::storageHashUpdate(uint32_t hash, const char* text) {
+    const char* p = text ? text : "";
+    while (*p) {
+        hash = storageHashUpdateByte(hash, static_cast<uint8_t>(*p++));
+    }
+    return hash;
+}
+
+uint32_t MenuManager::storageHashUpdateByte(uint32_t hash, uint8_t value) {
+    hash ^= value;
+    hash *= 16777619UL;
+    return hash;
+}
+
+void MenuManager::showSaveMessageIfConfigured() {
+    if (_showSaveMessage) {
+        showTemporaryMessage(_saveMessage, _saveMessageDurationMs, _saveMessageDot, true);
+    }
 }
 
 bool MenuManager::findMenuPath(MenuObject* root,
@@ -906,13 +1415,19 @@ void MenuManager::showMenuObject(MenuObject* item, bool dmxDot) {
     uint8_t dot = static_cast<uint8_t>(item->getDot() | (dmxDot ? 1 : 0) | activeBlinkDot());
 
     if (item->isValueItem()) {
+        resetScrollState();
         char buffer[TM1637_MENU_TEXT_CACHE_SIZE];
-        item->formatValue(buffer, sizeof(buffer));
+        if (valueBlinkVisible()) {
+            item->formatValue(buffer, sizeof(buffer));
+        } else {
+            strncpy(buffer, "    ", sizeof(buffer));
+            buffer[sizeof(buffer) - 1] = '\0';
+        }
         showText(buffer, dot);
         return;
     }
 
-    showText(item->getName(), dot);
+    showScrolledText(item->getName(), dot, false);
 }
 
 void MenuManager::printDebug() const {
