@@ -1,14 +1,31 @@
 #include "tm1637menuObject.h"
+#include <stdio.h>
 
 MenuObject::MenuObject(const char* name, uint8_t dot)
-    : _name(name ? name : ""), _ownedName(), _dot(dot), _subMenuCount(0) {
+    : _name(name ? name : ""),
+      _ownedName(),
+      _dot(dot),
+      _subMenuCount(0),
+      _value(nullptr),
+      _minValue(0),
+      _maxValue(0),
+      _step(1),
+      _valueFormat("%4ld") {
     for (uint8_t i = 0; i < TM1637_MENU_MAX_SUBMENUS; ++i) {
         _subMenus[i] = nullptr;
     }
 }
 
 MenuObject::MenuObject(const String& name, uint8_t dot)
-    : _name(nullptr), _ownedName(name), _dot(dot), _subMenuCount(0) {
+    : _name(nullptr),
+      _ownedName(name),
+      _dot(dot),
+      _subMenuCount(0),
+      _value(nullptr),
+      _minValue(0),
+      _maxValue(0),
+      _step(1),
+      _valueFormat("%4ld") {
     _name = _ownedName.c_str();
     for (uint8_t i = 0; i < TM1637_MENU_MAX_SUBMENUS; ++i) {
         _subMenus[i] = nullptr;
@@ -79,4 +96,116 @@ void MenuObject::setName(const String& name) {
 
 void MenuObject::setDot(uint8_t dot) {
     _dot = dot;
+}
+
+void MenuObject::bindValue(int32_t* value,
+                           int32_t minValue,
+                           int32_t maxValue,
+                           int32_t step,
+                           const char* format) {
+    _value = value;
+    _minValue = minValue;
+    _maxValue = maxValue;
+    _step = (step == 0) ? 1 : step;
+    if (_step < 0) {
+        _step = -_step;
+    }
+    _valueFormat = format ? format : "%4ld";
+
+    if (_minValue > _maxValue) {
+        int32_t tmp = _minValue;
+        _minValue = _maxValue;
+        _maxValue = tmp;
+    }
+
+    if (_value) {
+        *_value = clampValue(*_value);
+    }
+}
+
+void MenuObject::unbindValue() {
+    _value = nullptr;
+}
+
+bool MenuObject::isValueItem() const {
+    return _value != nullptr;
+}
+
+bool MenuObject::setValue(int32_t value) {
+    if (!_value) {
+        return false;
+    }
+
+    int32_t clamped = clampValue(value);
+    if (*_value == clamped) {
+        return false;
+    }
+
+    *_value = clamped;
+    return true;
+}
+
+bool MenuObject::incrementValue(uint8_t steps) {
+    if (!_value) {
+        return false;
+    }
+
+    int32_t delta = _step * static_cast<int32_t>(steps == 0 ? 1 : steps);
+    return setValue(*_value + delta);
+}
+
+bool MenuObject::decrementValue(uint8_t steps) {
+    if (!_value) {
+        return false;
+    }
+
+    int32_t delta = _step * static_cast<int32_t>(steps == 0 ? 1 : steps);
+    return setValue(*_value - delta);
+}
+
+int32_t MenuObject::getValue() const {
+    return _value ? *_value : 0;
+}
+
+int32_t MenuObject::getMinValue() const {
+    return _minValue;
+}
+
+int32_t MenuObject::getMaxValue() const {
+    return _maxValue;
+}
+
+int32_t MenuObject::getStep() const {
+    return _step;
+}
+
+const char* MenuObject::getValueFormat() const {
+    return _valueFormat ? _valueFormat : "%4ld";
+}
+
+void MenuObject::setValueFormat(const char* format) {
+    _valueFormat = format ? format : "%4ld";
+}
+
+void MenuObject::formatValue(char* buffer, size_t bufferSize) const {
+    if (!buffer || bufferSize == 0) {
+        return;
+    }
+
+    if (!_value) {
+        buffer[0] = '\0';
+        return;
+    }
+
+    snprintf(buffer, bufferSize, getValueFormat(), static_cast<long>(*_value));
+}
+
+int32_t MenuObject::clampValue(int32_t value) const {
+    if (value < _minValue) {
+        return _minValue;
+    }
+    if (value > _maxValue) {
+        return _maxValue;
+    }
+    return value;
 }

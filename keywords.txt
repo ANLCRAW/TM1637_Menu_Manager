@@ -7,6 +7,9 @@
 #######################################
 MenuManager	KEYWORD1
 MenuObject	KEYWORD1
+MenuEventCallback	KEYWORD1
+MenuValueCallback	KEYWORD1
+MenuIdleAction	KEYWORD1
 TM1637	KEYWORD1
 
 #######################################
@@ -23,6 +26,24 @@ nextItem	KEYWORD2
 previousItem	KEYWORD2
 jumpToMenu	KEYWORD2
 resetToRoot	KEYWORD2
+incrementCurrentValue	KEYWORD2
+decrementCurrentValue	KEYWORD2
+setCurrentValue	KEYWORD2
+showCurrentValue	KEYWORD2
+setNavigationWrap	KEYWORD2
+getNavigationWrap	KEYWORD2
+setCallbacks	KEYWORD2
+setOnEnterCallback	KEYWORD2
+setOnLeaveCallback	KEYWORD2
+setOnValueChangeCallback	KEYWORD2
+getAccelerationSteps	KEYWORD2
+configureDisplayTimeout	KEYWORD2
+clearDisplayTimeout	KEYWORD2
+configureIdleJump	KEYWORD2
+clearIdleJump	KEYWORD2
+tick	KEYWORD2
+isDisplaySleeping	KEYWORD2
+notifyActivity	KEYWORD2
 showCurrentMenu	KEYWORD2
 showCurrentScriptMenu	KEYWORD2
 showText	KEYWORD2
@@ -43,6 +64,19 @@ getSubMenuCount	KEYWORD2
 hasSubMenus	KEYWORD2
 setName	KEYWORD2
 setDot	KEYWORD2
+bindValue	KEYWORD2
+unbindValue	KEYWORD2
+isValueItem	KEYWORD2
+setValue	KEYWORD2
+incrementValue	KEYWORD2
+decrementValue	KEYWORD2
+getValue	KEYWORD2
+getMinValue	KEYWORD2
+getMaxValue	KEYWORD2
+getStep	KEYWORD2
+getValueFormat	KEYWORD2
+setValueFormat	KEYWORD2
+formatValue	KEYWORD2
 
 #######################################
 # Constants (LITERAL1)
@@ -55,4 +89,10 @@ TM1637_MENU_MAX_SUBMENUS	LITERAL1
 TM1637_MENU_MAX_DEPTH	LITERAL1
 TM1637_MENU_ENABLE_DISPLAY_CACHE	LITERAL1
 TM1637_MENU_TEXT_CACHE_SIZE	LITERAL1
+TM1637_MENU_DEBUG	LITERAL1
+TM1637_MENU_DEBUG_EXTRA	LITERAL1
 MAX_SUBMENUS	LITERAL1
+MENU_IDLE_NONE	LITERAL1
+MENU_IDLE_DARK_SCREEN	LITERAL1
+MENU_IDLE_RESET_TO_ROOT	LITERAL1
+MENU_IDLE_JUMP_TO_MENU	LITERAL1

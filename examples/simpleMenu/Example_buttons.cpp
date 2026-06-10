@@ -13,11 +13,9 @@
 #define UP    0x02
 #define DOWN  0x200
 
-#define DEBOUNCE_DELAY 200
-#define MAX_PRINTVALUE 99
+#define DEBOUNCE_DELAY 180
 
-char screenData[8];
-uint8_t printValue = 1;
+int32_t printValue = 1;
 
 TM1637 tm1637(CLK, DIO);
 TM16xxButtons buttons(&tm1637);
@@ -35,13 +33,10 @@ MenuObject valueMenu("");
 
 MenuManager menuManager(&tm1637, &mainMenu);
 
-void setScreenData(const char* format, uint8_t dotPos = 0, uint8_t value = 0) {
-  snprintf(screenData, sizeof(screenData), format, value);
-  menuManager.showText(screenData, dotPos);
-}
-
 void setup() {
   tm1637.setupDisplay(true, 3);
+
+  valueMenu.bindValue(&printValue, 1, 99, 1, "u=%2ld");
 
   mainMenu.addSubMenu(&main0);
     main0.addSubMenu(&sub01);
@@ -53,49 +48,48 @@ void setup() {
       sub11.addSubMenu(&subsub1);
         subsub1.addSubMenu(&valueMenu);
 
+  menuManager.configureDisplayTimeout(30000);
   menuManager.showCurrentMenu();
 }
 
 void loop() {
-  uint32_t pressed = buttons.tick();
+  menuManager.tick();
 
-  if (menuManager.getCurrentMenu() == &valueMenu) {
+  uint32_t pressed = buttons.tick();
+  if (!pressed) {
+    return;
+  }
+
+  if (menuManager.getCurrentMenu() && menuManager.getCurrentMenu()->isValueItem()) {
     if (pressed == UP) {
-      printValue = (printValue % MAX_PRINTVALUE) + 1;
-      menuManager.forceRefresh();
+      menuManager.incrementCurrentValue();
     } else if (pressed == DOWN) {
-      printValue = (printValue == 1) ? MAX_PRINTVALUE : printValue - 1;
-      menuManager.forceRefresh();
+      menuManager.decrementCurrentValue();
     } else if (pressed == ENTER) {
       menuManager.exitMenu();
-      delay(DEBOUNCE_DELAY);
-      return;
     }
 
-    setScreenData("u=%2u", 0, printValue);
-    if (pressed) delay(DEBOUNCE_DELAY);
+    delay(DEBOUNCE_DELAY);
     return;
   }
 
   switch (pressed) {
     case MENU:
       menuManager.enterMenu();
-      delay(DEBOUNCE_DELAY);
       break;
 
     case ENTER:
       menuManager.exitMenu();
-      delay(DEBOUNCE_DELAY);
       break;
 
     case UP:
       menuManager.nextItem();
-      delay(DEBOUNCE_DELAY);
       break;
 
     case DOWN:
       menuManager.previousItem();
-      delay(DEBOUNCE_DELAY);
       break;
   }
+
+  delay(DEBOUNCE_DELAY);
 }

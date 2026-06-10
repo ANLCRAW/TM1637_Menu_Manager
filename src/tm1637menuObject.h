@@ -2,6 +2,7 @@
 #define TM1637_MENU_OBJECT_H
 
 #include <Arduino.h>
+#include <stdint.h>
 
 #ifndef TM1637_MENU_MAX_SUBMENUS
 #define TM1637_MENU_MAX_SUBMENUS 16
@@ -32,12 +33,40 @@ public:
     void setName(const String& name);
     void setDot(uint8_t dot);
 
+    // v2.0.1 numeric value helper. It keeps the menu object readable while the
+    // actual value stays owned by your project/settings struct.
+    void bindValue(int32_t* value,
+                   int32_t minValue,
+                   int32_t maxValue,
+                   int32_t step = 1,
+                   const char* format = "%4ld");
+    void unbindValue();
+    bool isValueItem() const;
+    bool setValue(int32_t value);
+    bool incrementValue(uint8_t steps = 1);
+    bool decrementValue(uint8_t steps = 1);
+    int32_t getValue() const;
+    int32_t getMinValue() const;
+    int32_t getMaxValue() const;
+    int32_t getStep() const;
+    const char* getValueFormat() const;
+    void setValueFormat(const char* format);
+    void formatValue(char* buffer, size_t bufferSize) const;
+
 private:
     const char* _name;
     String _ownedName;
     uint8_t _dot;
     uint8_t _subMenuCount;
     MenuObject* _subMenus[TM1637_MENU_MAX_SUBMENUS];
+
+    int32_t* _value;
+    int32_t _minValue;
+    int32_t _maxValue;
+    int32_t _step;
+    const char* _valueFormat;
+
+    int32_t clampValue(int32_t value) const;
 };
 
 #endif

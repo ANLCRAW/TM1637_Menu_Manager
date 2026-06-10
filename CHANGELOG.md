@@ -2,6 +2,33 @@
 
 All notable changes to this project are documented here.
 
+## [2.0.1] - 10-06-2026
+
+### Added
+
+- Optional callbacks for menu enter, menu leave, and value-change events.
+- Built-in numeric value item helper through `MenuObject::bindValue()`.
+- `incrementCurrentValue()`, `decrementCurrentValue()`, `setCurrentValue()`, and `showCurrentValue()` helpers in `MenuManager`.
+- Optional wrap/no-wrap navigation through `setNavigationWrap()`.
+- Long-press acceleration helper through `getAccelerationSteps()`.
+- Configurable display timeout helper through `configureDisplayTimeout()` and `tick()`.
+- Configurable idle jump helper through `configureIdleJump()` and `tick()`.
+- `notifyActivity()` and `isDisplaySleeping()` helpers for external button/display handling.
+- New examples for value editing, 3-button navigation, and 4-button navigation.
+
+### Changed
+
+- Updated README with v2.0.1 API documentation and examples.
+- Updated ROADMAP to mark the v2.0.1 usability-helper goals as completed.
+- Updated `library.properties` to version 2.0.1.
+- Updated `keywords.txt` with new public methods, callback types, and idle constants.
+
+### Notes
+
+- The default navigation behavior still wraps around, matching v2.0.0 behavior.
+- Value helpers are optional. Existing manual value-menu code still works.
+- The display timeout and idle jump helpers only run when the sketch calls `menu.tick()` from `loop()`.
+
 ## [2.0.0] - 10-06-2026
 
 ### Changed

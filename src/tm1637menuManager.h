@@ -5,12 +5,13 @@
 #include <TM1637.h>
 #include <TM16xxDisplay.h>
 #include <TM16xxButtons.h>
+#include <stdint.h>
 #include "tm1637menuObject.h"
 
-#define TM1637_MENU_MANAGER_VERSION "2.0.0"
+#define TM1637_MENU_MANAGER_VERSION "2.0.1"
 #define TM1637_MENU_MANAGER_VERSION_MAJOR 2
 #define TM1637_MENU_MANAGER_VERSION_MINOR 0
-#define TM1637_MENU_MANAGER_VERSION_PATCH 0
+#define TM1637_MENU_MANAGER_VERSION_PATCH 1
 
 #ifndef TM1637_MENU_MAX_DEPTH
 #define TM1637_MENU_MAX_DEPTH 8
@@ -60,6 +61,18 @@
 #define D_println(...) TM1637_MENU_D_PRINTLN(__VA_ARGS__)
 #endif
 
+class MenuManager;
+
+typedef void (*MenuEventCallback)(MenuManager& manager, MenuObject* item);
+typedef void (*MenuValueCallback)(MenuManager& manager, MenuObject* item, int32_t value);
+
+enum MenuIdleAction : uint8_t {
+    MENU_IDLE_NONE = 0,
+    MENU_IDLE_DARK_SCREEN,
+    MENU_IDLE_RESET_TO_ROOT,
+    MENU_IDLE_JUMP_TO_MENU
+};
+
 class MenuManager {
 public:
     MenuManager(TM1637* display, MenuObject* rootMenu);
@@ -77,6 +90,36 @@ public:
     bool previousItem();
     bool jumpToMenu(MenuObject* targetMenu);
     void resetToRoot();
+
+    bool incrementCurrentValue(uint8_t steps = 1);
+    bool decrementCurrentValue(uint8_t steps = 1);
+    bool setCurrentValue(int32_t value);
+    bool showCurrentValue();
+
+    void setNavigationWrap(bool enabled);
+    bool getNavigationWrap() const;
+
+    void setCallbacks(MenuEventCallback onEnter,
+                      MenuEventCallback onLeave = nullptr,
+                      MenuValueCallback onValueChange = nullptr);
+    void setOnEnterCallback(MenuEventCallback callback);
+    void setOnLeaveCallback(MenuEventCallback callback);
+    void setOnValueChangeCallback(MenuValueCallback callback);
+
+    uint8_t getAccelerationSteps(uint32_t heldMs,
+                                 uint16_t firstStepMs = 500,
+                                 uint16_t fastStepMs = 150,
+                                 uint8_t maxSteps = 10) const;
+
+    void configureDisplayTimeout(uint32_t timeoutMs, bool wakeToRoot = false);
+    void clearDisplayTimeout();
+    void configureIdleJump(uint32_t idleMs,
+                           MenuIdleAction action = MENU_IDLE_RESET_TO_ROOT,
+                           MenuObject* targetMenu = nullptr);
+    void clearIdleJump();
+    void tick(uint32_t nowMs = millis());
+    bool isDisplaySleeping() const;
+    void notifyActivity();
 
     void showCurrentMenu(bool dmxDot = false);
     void showCurrentScriptMenu(bool dmxDot = false);
@@ -97,12 +140,33 @@ private:
     uint8_t _indexStack[TM1637_MENU_MAX_DEPTH + 1];
     uint8_t _menuStackPointer;
     uint8_t _currentIndex;
+    bool _navigationWrap;
+
+    MenuEventCallback _onEnter;
+    MenuEventCallback _onLeave;
+    MenuValueCallback _onValueChange;
+
+    uint32_t _lastActivityMs;
+    uint32_t _displayTimeoutMs;
+    bool _wakeToRoot;
+    bool _displaySleeping;
+
+    uint32_t _idleJumpMs;
+    MenuIdleAction _idleAction;
+    MenuObject* _idleTarget;
+    bool _idleJumpDone;
 
 #if TM1637_MENU_ENABLE_DISPLAY_CACHE
     char _lastText[TM1637_MENU_TEXT_CACHE_SIZE];
     uint8_t _lastDot;
     bool _displayDirty;
 #endif
+
+    bool wakeDisplayIfNeeded();
+    void markActivity();
+    void fireEnter(MenuObject* item);
+    void fireLeave(MenuObject* item);
+    void fireValueChange(MenuObject* item);
 
     bool findMenuPath(MenuObject* root,
                       MenuObject* target,
