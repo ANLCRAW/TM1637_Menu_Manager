@@ -1,71 +1,120 @@
-#ifndef MENUMANAGER_H
-#define MENUMANAGER_H
+#ifndef TM1637_MENU_MANAGER_H
+#define TM1637_MENU_MANAGER_H
 
-
-#define DEBUG 0
-#define DEBUG_EX 0
-
-#if DEBUG
-#define D_begin(...)       Serial.begin(__VA_ARGS__)
-#define D_printf(...)      Serial.printf(__VA_ARGS__)
-#define D_print(...)       Serial.print(__VA_ARGS__)
-#define D_println(...)     Serial.println(__VA_ARGS__)
-#else
-#define D_begin(...)      
-#define D_printf(...) 
-#define D_print(...)
-#define D_println(...)
-#endif
-
-#if DEBUG_EX
-#define DEX_begin(...)       Serial.begin(__VA_ARGS__)
-#define DEX_printf(...)      Serial.printf(__VA_ARGS__)
-#define DEX_print(...)       Serial.print(__VA_ARGS__)
-#define DEX_println(...)     Serial.println(__VA_ARGS__)
-#else
-#define DEX_begin(...)  
-#define DEX_printf(...)
-#define DEX_print(...)
-#define DEX_println(...)
-#endif
-
-#include <TM1637.h>  // We gebruiken de "TM16xxLEDs and Buttons" bibliotheek 
+#include <Arduino.h>
+#include <TM1637.h>
 #include <TM16xxDisplay.h>
-#include <TM16xxButtons.h> 
+#include <TM16xxButtons.h>
 #include "tm1637menuObject.h"
 
-class MenuManager {
-private:
-    TM1637* display; // Pointer to the TM1637 display object
-    MenuObject* currentMenu; // Pointer to the current menu object
-    MenuObject* menuStack[MAX_SUBMENUS]; // Stack to hold menu objects for navigation
-    bool findMenuPath(MenuObject* root, MenuObject* target, int depth, int &newStackPointer, int &mainMenuIndex);
-    int menuStackPointer; // Pointer to the current position in the menu stack
-    int currentIndex; // Index of the current submenu in the current menu
-    int currentMenuObject[MAX_SUBMENUS]; // Store current index for each menu level
-    void printDebug();
+#define TM1637_MENU_MANAGER_VERSION "2.0.0"
+#define TM1637_MENU_MANAGER_VERSION_MAJOR 2
+#define TM1637_MENU_MANAGER_VERSION_MINOR 0
+#define TM1637_MENU_MANAGER_VERSION_PATCH 0
 
+#ifndef TM1637_MENU_MAX_DEPTH
+#define TM1637_MENU_MAX_DEPTH 8
+#endif
+
+#ifndef TM1637_MENU_ENABLE_DISPLAY_CACHE
+#define TM1637_MENU_ENABLE_DISPLAY_CACHE 1
+#endif
+
+#ifndef TM1637_MENU_TEXT_CACHE_SIZE
+#define TM1637_MENU_TEXT_CACHE_SIZE 12
+#endif
+
+#ifndef TM1637_MENU_DEBUG
+#define TM1637_MENU_DEBUG 0
+#endif
+
+#ifndef TM1637_MENU_DEBUG_EXTRA
+#define TM1637_MENU_DEBUG_EXTRA 0
+#endif
+
+#if TM1637_MENU_DEBUG
+#define TM1637_MENU_D_BEGIN(...)   Serial.begin(__VA_ARGS__)
+#define TM1637_MENU_D_PRINTF(...)  Serial.printf(__VA_ARGS__)
+#define TM1637_MENU_D_PRINT(...)   Serial.print(__VA_ARGS__)
+#define TM1637_MENU_D_PRINTLN(...) Serial.println(__VA_ARGS__)
+#else
+#define TM1637_MENU_D_BEGIN(...)
+#define TM1637_MENU_D_PRINTF(...)
+#define TM1637_MENU_D_PRINT(...)
+#define TM1637_MENU_D_PRINTLN(...)
+#endif
+
+#if TM1637_MENU_DEBUG_EXTRA
+#define TM1637_MENU_DX_PRINTF(...)  Serial.printf(__VA_ARGS__)
+#define TM1637_MENU_DX_PRINTLN(...) Serial.println(__VA_ARGS__)
+#else
+#define TM1637_MENU_DX_PRINTF(...)
+#define TM1637_MENU_DX_PRINTLN(...)
+#endif
+
+// Backwards-compatible debug macro names used by v1.x.
+#ifndef D_begin
+#define D_begin(...) TM1637_MENU_D_BEGIN(__VA_ARGS__)
+#define D_printf(...) TM1637_MENU_D_PRINTF(__VA_ARGS__)
+#define D_print(...) TM1637_MENU_D_PRINT(__VA_ARGS__)
+#define D_println(...) TM1637_MENU_D_PRINTLN(__VA_ARGS__)
+#endif
+
+class MenuManager {
 public:
     MenuManager(TM1637* display, MenuObject* rootMenu);
+    ~MenuManager() = default;
 
-    ~MenuManager();
+    MenuObject* getRootMenu() const;
+    MenuObject* getCurrentContainer() const;
+    MenuObject* getCurrentMenu() const;
+    uint8_t getCurrentIndex() const;
+    uint8_t getDepth() const;
 
-    MenuObject* getCurrentMenu();
+    bool enterMenu();
+    bool exitMenu();
+    bool nextItem();
+    bool previousItem();
+    bool jumpToMenu(MenuObject* targetMenu);
+    void resetToRoot();
 
-    void enterMenu();
-    void exitMenu();
-    void nextItem();
-    void previousItem();
     void showCurrentMenu(bool dmxDot = false);
     void showCurrentScriptMenu(bool dmxDot = false);
     void darkScreen(bool dmxDot = false);
-    void showText(const char* text, int dot = 0); //  no visable dot 
-    bool getCurrentMenuIsMain();
-    bool getTargetMenuIsMain(MenuObject* targetMenu);
-    bool getCurrentMenuIsSub();
-    bool getCurrentMenuIsSubSub();
-    int getCurrentIndex();
-    void jumpToMenu(MenuObject* targetMenu);
+    void showText(const char* text, uint8_t dot = 0);
+    void forceRefresh();
+
+    bool getCurrentMenuIsMain() const;
+    bool getTargetMenuIsMain(MenuObject* targetMenu) const;
+    bool getCurrentMenuIsSub() const;
+    bool getCurrentMenuIsSubSub() const;
+
+private:
+    TM1637* _display;
+    MenuObject* _rootMenu;
+    MenuObject* _currentMenu;
+    MenuObject* _menuStack[TM1637_MENU_MAX_DEPTH];
+    uint8_t _indexStack[TM1637_MENU_MAX_DEPTH + 1];
+    uint8_t _menuStackPointer;
+    uint8_t _currentIndex;
+
+#if TM1637_MENU_ENABLE_DISPLAY_CACHE
+    char _lastText[TM1637_MENU_TEXT_CACHE_SIZE];
+    uint8_t _lastDot;
+    bool _displayDirty;
+#endif
+
+    bool findMenuPath(MenuObject* root,
+                      MenuObject* target,
+                      uint8_t depth,
+                      MenuObject** parents,
+                      uint8_t* indexes,
+                      uint8_t& targetDepth,
+                      uint8_t& targetIndex,
+                      MenuObject*& targetParent) const;
+
+    void showMenuObject(MenuObject* item, bool dmxDot);
+    void printDebug() const;
 };
 
 #endif

@@ -12,32 +12,47 @@ TM1637	KEYWORD1
 #######################################
 # Methods and Functions (KEYWORD2)
 #######################################
+getRootMenu	KEYWORD2
+getCurrentContainer	KEYWORD2
 getCurrentMenu	KEYWORD2
+getCurrentIndex	KEYWORD2
+getDepth	KEYWORD2
 enterMenu	KEYWORD2
 exitMenu	KEYWORD2
 nextItem	KEYWORD2
 previousItem	KEYWORD2
+jumpToMenu	KEYWORD2
+resetToRoot	KEYWORD2
 showCurrentMenu	KEYWORD2
+showCurrentScriptMenu	KEYWORD2
 showText	KEYWORD2
+darkScreen	KEYWORD2
+forceRefresh	KEYWORD2
 getCurrentMenuIsMain	KEYWORD2
 getTargetMenuIsMain	KEYWORD2
 getCurrentMenuIsSub	KEYWORD2
 getCurrentMenuIsSubSub	KEYWORD2
-getCurrentIndex	KEYWORD2
-jumpToMenu	KEYWORD2
-darkScreen	KEYWORD2
-showCurrentScriptMenu	KEYWORD2
+addSubMenu	KEYWORD2
+setSubMenu	KEYWORD2
+clearSubMenus	KEYWORD2
+getName	KEYWORD2
+getNameString	KEYWORD2
+getDot	KEYWORD2
+getSubMenu	KEYWORD2
+getSubMenuCount	KEYWORD2
+hasSubMenus	KEYWORD2
+setName	KEYWORD2
+setDot	KEYWORD2
 
 #######################################
 # Constants (LITERAL1)
 #######################################
+TM1637_MENU_MANAGER_VERSION	LITERAL1
+TM1637_MENU_MANAGER_VERSION_MAJOR	LITERAL1
+TM1637_MENU_MANAGER_VERSION_MINOR	LITERAL1
+TM1637_MENU_MANAGER_VERSION_PATCH	LITERAL1
+TM1637_MENU_MAX_SUBMENUS	LITERAL1
+TM1637_MENU_MAX_DEPTH	LITERAL1
+TM1637_MENU_ENABLE_DISPLAY_CACHE	LITERAL1
+TM1637_MENU_TEXT_CACHE_SIZE	LITERAL1
 MAX_SUBMENUS	LITERAL1
-
-#######################################
-# MenuObject Methods (KEYWORD2)
-#######################################
-addSubMenu	KEYWORD2
-getName	KEYWORD2
-getDot	KEYWORD2
-getSubMenu	KEYWORD2
-getSubMenuCount	KEYWORD2

@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+## [2.0.0] - 10-06-2026
+
+### Changed
+
+- Reworked the internal menu label storage for lower memory use and faster access.
+- `MenuObject::getName()` now returns `const char*` instead of `String`.
+- Navigation methods now return `bool` to indicate whether a movement happened.
+- Replaced wider navigation indexes with `uint8_t` values.
+- Reworked `jumpToMenu()` so it selects the requested target item in its parent menu.
+- Renamed compile-time debug options to `TM1637_MENU_DEBUG` and `TM1637_MENU_DEBUG_EXTRA`.
+- Updated examples to match the v2 API.
+- Updated `library.properties` metadata for v2.0.0.
+
+### Added
+
+- `TM1637_MENU_MANAGER_VERSION` and numeric version macros.
+- Configurable `TM1637_MENU_MAX_SUBMENUS`.
+- Configurable `TM1637_MENU_MAX_DEPTH`.
+- Optional display redraw cache with `TM1637_MENU_ENABLE_DISPLAY_CACHE`.
+- `forceRefresh()` to force a TM1637 redraw after display reconfiguration.
+- `resetToRoot()` helper.
+- `getRootMenu()`, `getCurrentContainer()`, and `getDepth()` helpers.
+- `MenuObject::getNameString()` for compatibility with code that still needs `String`.
+- `MenuObject::setName()`, `setDot()`, `setSubMenu()`, `clearSubMenus()`, and `hasSubMenus()`.
+- `ROADMAP.md`.
+
+### Fixed
+
+- Stack initialization now uses the configured maximum depth instead of a hardcoded smaller value.
+- Bounds checks are stricter for submenu indexes and navigation depth.
+- Repeated display writes with identical text/dot can now be skipped.
+- The manager no longer relies on the current menu as a temporary root when jumping.
+
+### Breaking / migration notes
+
+- Code using `getName().c_str()` must be changed to `getName()`.
+- Code that requires a `String` can use `getNameString()`.
+- Deep trees above the default depth of 8 need `-DTM1637_MENU_MAX_DEPTH=<value>`.
+
+## [1.x] - Previous releases
+
+### Existing behavior
+
+- Basic hierarchical menu navigation.
+- TM1637 display output through `setDisplayToString()`.
+- Stack-based enter/exit handling.
+- Direct `jumpToMenu()` support.

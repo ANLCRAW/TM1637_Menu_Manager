@@ -1,104 +1,101 @@
+#include <Arduino.h>
+#include <TM1637.h>
+#include <TM16xxButtons.h>
+#include <TM16xxDisplay.h>
 #include <tm1637menuManager.h>
+#include <tm1637menuObject.h>
 
-// Define TM1637 pins
 #define CLK 26
 #define DIO 25
 
-// Define button pins
 #define ENTER 0x01
 #define MENU  0x100
 #define UP    0x02
 #define DOWN  0x200
 
-// display
-char screenData[5];  // Stores all the Chars of Strings that is displays on the screen
-#define debounceDelay 200
-
-byte printValue;
+#define DEBOUNCE_DELAY 200
 #define MAX_PRINTVALUE 99
 
-// Initialize TM1637Display
+char screenData[8];
+uint8_t printValue = 1;
+
 TM1637 tm1637(CLK, DIO);
-TM16xxButtons buttons(&tm1637);       // TM16xx button 
-TM16xxDisplay display(&tm1637, 4);    // TM16xx object, 4 digits
+TM16xxButtons buttons(&tm1637);
+TM16xxDisplay display(&tm1637, 4);
 
-
-// Create menu-items
-    MenuObject mainMenu("MAIN");
-    MenuObject main0("nn 0");
-        MenuObject sub01("Sub0");
-    MenuObject main1("nn 1");
-        MenuObject sub10("Sub0", 2);
-        MenuObject sub11("Sub1", 2);
-          MenuObject subsub0("SS 0", 4);
-          MenuObject subsub1("SS 1", 4);
-            MenuObject valueMenu("");
-
+MenuObject mainMenu("MAIN");
+MenuObject main0("nn 0");
+MenuObject sub01("Sub0");
+MenuObject main1("nn 1");
+MenuObject sub10("Sub0", 2);
+MenuObject sub11("Sub1", 2);
+MenuObject subsub0("SS 0", 4);
+MenuObject subsub1("SS 1", 4);
+MenuObject valueMenu("");
 
 MenuManager menuManager(&tm1637, &mainMenu);
 
-void setScreenData(const char* string, int dotPos = 0, int printValue = 0){
-  sprintf(screenData, string, printValue);
-  display.setDisplayToString(screenData, dotPos); // Dot is off
+void setScreenData(const char* format, uint8_t dotPos = 0, uint8_t value = 0) {
+  snprintf(screenData, sizeof(screenData), format, value);
+  menuManager.showText(screenData, dotPos);
 }
 
 void setup() {
-  // Set Brightness to 3 -> 1-7
   tm1637.setupDisplay(true, 3);
 
   mainMenu.addSubMenu(&main0);
-      main0.addSubMenu(&sub01);
+    main0.addSubMenu(&sub01);
+
   mainMenu.addSubMenu(&main1);
-      main1.addSubMenu(&sub10);
-      main1.addSubMenu(&sub11);
-        sub11.addSubMenu(&subsub0);
-        sub11.addSubMenu(&subsub1);
-          subsub1.addSubMenu(&valueMenu);
-      
-  // Initialiseer en toon het root-menu
+    main1.addSubMenu(&sub10);
+    main1.addSubMenu(&sub11);
+      sub11.addSubMenu(&subsub0);
+      sub11.addSubMenu(&subsub1);
+        subsub1.addSubMenu(&valueMenu);
+
   menuManager.showCurrentMenu();
 }
 
 void loop() {
+  uint32_t pressed = buttons.tick();
 
-  uint32_t dwButtons=buttons.tick(); 
-  // Voorbeeldknopnavigatie
-  switch(dwButtons){
-    case MENU:
-      menuManager.enterMenu();  // **Correct gebruik van object menuManager**
-      delay(debounceDelay); // Debounce delay
-    break;
-    case ENTER:
-      menuManager.exitMenu();  // **Correct gebruik van object menuManager**
-      delay(debounceDelay);
-    break;
-    case UP:
-      menuManager.nextItem();  // **Correct gebruik van object menuManager**
-      delay(debounceDelay);
-    break;
-    case DOWN:
-      menuManager.previousItem();  // **Correct gebruik van object menuManager**
-      delay(debounceDelay);
-    break;
+  if (menuManager.getCurrentMenu() == &valueMenu) {
+    if (pressed == UP) {
+      printValue = (printValue % MAX_PRINTVALUE) + 1;
+      menuManager.forceRefresh();
+    } else if (pressed == DOWN) {
+      printValue = (printValue == 1) ? MAX_PRINTVALUE : printValue - 1;
+      menuManager.forceRefresh();
+    } else if (pressed == ENTER) {
+      menuManager.exitMenu();
+      delay(DEBOUNCE_DELAY);
+      return;
+    }
+
+    setScreenData("u=%2u", 0, printValue);
+    if (pressed) delay(DEBOUNCE_DELAY);
+    return;
   }
 
-  // Check the menu
-  MenuObject* currentMenu = menuManager.getCurrentMenu();
+  switch (pressed) {
+    case MENU:
+      menuManager.enterMenu();
+      delay(DEBOUNCE_DELAY);
+      break;
 
-  if (currentMenu == &valueMenu) {
-    setScreenData("u=%2u", 0, printValue);
-    menuManager.showText(screenData); 
-    switch(dwButtons){
+    case ENTER:
+      menuManager.exitMenu();
+      delay(DEBOUNCE_DELAY);
+      break;
+
     case UP:
-      printValue = (printValue % MAX_PRINTVALUE) + 1; // 1 tot 7 en 7 tot 1
+      menuManager.nextItem();
+      delay(DEBOUNCE_DELAY);
       break;
+
     case DOWN:
-      printValue = (printValue + MAX_PRINTVALUE-2) % MAX_PRINTVALUE + 1; // 1 tot 7 en 7 tot 1
+      menuManager.previousItem();
+      delay(DEBOUNCE_DELAY);
       break;
-    }
-    }else {
-      // More here
-    }
-
+  }
 }
-
