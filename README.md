@@ -2,7 +2,7 @@
 
 Fast hierarchical menu navigation for Arduino and ESP32 projects using a 4-digit TM1637 display.
 
-Version **2.0.1** builds on the v2 performance rewrite and adds the usability helpers that were planned in the roadmap: callbacks, numeric value items, optional wrap/no-wrap navigation, long-press acceleration support, display timeout support, idle jump support, and extra examples.
+Version **2.0.2** keeps the lightweight v2 menu core and adds the v2.0.2 roadmap features: built-in non-blocking button handling, configurable button repeat, per-value wrapping, stop-before-wrap value behavior, and a non-blocking blinking dot indicator.
 
 ---
 
@@ -16,7 +16,6 @@ v2 keeps the same readable object-based menu style, but makes the common path li
 MenuObject mainMenu("MAIN"),
            addressMenu("Addr"), addressSet("", 8),
            channelMenu("CHAn"), channelSet(""),
-           staticMenu("STAT"), staticSet("", 4),
            displayMenu("dISP"), brightnessMenu("bRtn"), brightnessSet("");
 
 MenuManager menuManager(&tm1637, &mainMenu);
@@ -26,18 +25,20 @@ MenuManager menuManager(&tm1637, &mainMenu);
 
 ## Main features
 
-- Hierarchical menu trees with static `MenuObject` instances.
+- Static hierarchical menu trees with `MenuObject` instances.
 - Fast `nextItem()`, `previousItem()`, `enterMenu()`, and `exitMenu()` navigation.
+- Optional built-in non-blocking `TM16xxButtons` handling.
+- ENTER/BACK edge-triggering in the built-in button helper, so holding ENTER cannot enter/exit repeatedly.
+- UP/DOWN hold-repeat support with configurable speed.
 - Direct `jumpToMenu(MenuObject*)` support.
 - Optional TM1637 dot indicator per item.
-- No ownership surprises: the manager does **not** allocate or delete your menus.
-- Null-safe and bounds-checked submenu access.
+- Optional non-blocking blinking dot for status indicators such as DMX present.
+- Numeric value binding for settings such as DMX address, brightness, speed, mode, and timeout values.
+- Per-value wrap and stop-before-wrap behavior.
+- Optional callbacks for enter, leave, and value changes.
 - Display redraw cache to avoid repeatedly sending the same text to the TM1637.
-- Configurable maximum submenu count and navigation depth.
-- Backwards-friendly construction from string literals and `String` values.
-- v2.0.1 numeric value items for settings such as DMX address, dimmer, speed, mode, brightness, and timeout.
-- v2.0.1 callbacks for enter, leave, and value changes.
-- v2.0.1 idle helpers for display timeout and automatic return-to-root / jump-to-menu behavior.
+- Optional display timeout and idle jump helpers.
+- No dynamic allocation in normal static-menu use.
 
 ---
 
@@ -99,7 +100,7 @@ void setup() {
 }
 
 void loop() {
-  // Connect these calls to your button handler:
+  // Manual mode is still supported:
   // menuManager.enterMenu();
   // menuManager.exitMenu();
   // menuManager.nextItem();
@@ -109,63 +110,62 @@ void loop() {
 
 ---
 
-## Button navigation example
+## v2.0.2 built-in non-blocking buttons
+
+The library can now handle `TM16xxButtons` directly. This replaces manual `delay()` debounce code in simple menu projects.
 
 ```cpp
-void navigateMenu(uint32_t buttonPress) {
-  if (buttonPress == ENTER) {
-    menuManager.enterMenu();
-  } else if (buttonPress == BACK) {
-    menuManager.exitMenu();
-  } else if (buttonPress == UP) {
-    menuManager.nextItem();
-  } else if (buttonPress == DOWN) {
-    menuManager.previousItem();
-  }
+#include <TM16xxButtons.h>
+
+#define ENTER 0x01
+#define BACK  0x100
+#define UP    0x02
+#define DOWN  0x200
+
+TM16xxButtons buttons(&tm1637);
+MenuManager menu(&tm1637, &mainMenu);
+
+void setup() {
+  menu.configureButtonInput(&buttons, ENTER, BACK, UP, DOWN);
+  menu.configureButtonRepeat(450, 120); // first repeat delay, repeat interval
+  menu.showCurrentMenu();
+}
+
+void loop() {
+  menu.tick();
+  menu.updateButtonsNonBlocking();
+
+  // Your LED, DMX, Art-Net, sACN, webserver, or sensor code keeps running.
 }
 ```
 
+Behavior:
+
+| Button | Browse mode | Value-edit mode | Hold behavior |
+| --- | --- | --- | --- |
+| ENTER | Enter selected submenu | Exit value item | One-shot until released |
+| BACK | Exit menu | Exit value item | One-shot until released |
+| UP | Next item | Increase value | Repeats while held |
+| DOWN | Previous item | Decrease value | Repeats while held |
+
+This fixes the common problem where holding ENTER causes `enter -> exit -> enter -> exit`.
+
 ---
 
-## v2.0.1 numeric value items
+## v2.0.1 / v2.0.2 numeric value items
 
-Use `bindValue()` when a menu item represents a numeric project setting. The library does not own the setting. It only points to your variable, clamps it, formats it, and edits it.
+Use `bindValue()` when a menu item represents a numeric project setting. The library does not own the setting. It points to your variable, clamps it, formats it, and edits it.
 
 ```cpp
 int32_t dmxAddress = 1;
 int32_t brightness = 7;
 
-MenuObject mainMenu("MAIN");
-MenuObject addressMenu("Addr");
 MenuObject addressValue("");
-MenuObject brightnessMenu("bRtn");
 MenuObject brightnessValue("");
-
-MenuManager menu(&tm1637, &mainMenu);
 
 void setupMenu() {
   addressValue.bindValue(&dmxAddress, 1, 512, 1, "A%03ld");
   brightnessValue.bindValue(&brightness, 0, 7, 1, "b%3ld");
-
-  mainMenu.addSubMenu(&addressMenu);
-    addressMenu.addSubMenu(&addressValue);
-
-  mainMenu.addSubMenu(&brightnessMenu);
-    brightnessMenu.addSubMenu(&brightnessValue);
-}
-
-void handleButtons(uint32_t button) {
-  if (menu.getCurrentMenu()->isValueItem()) {
-    if (button == UP) menu.incrementCurrentValue();
-    if (button == DOWN) menu.decrementCurrentValue();
-    if (button == ENTER) menu.exitMenu();
-    return;
-  }
-
-  if (button == ENTER) menu.enterMenu();
-  if (button == BACK)  menu.exitMenu();
-  if (button == UP)    menu.nextItem();
-  if (button == DOWN)  menu.previousItem();
 }
 ```
 
@@ -181,117 +181,146 @@ Recommended 4-character formats:
 
 ---
 
-## v2.0.1 callbacks
+## v2.0.2 value wrap and pause-before-wrap
+
+`bindValue()` can configure value wrapping and pause-before-wrap in one line:
+
+```cpp
+void bindValue(int32_t* value,
+               int32_t minValue,
+               int32_t maxValue,
+               int32_t step = 1,
+               const char* format = "%4ld",
+               bool valueWrap = true,
+               bool pauseBeforeWrapAtMin = true,
+               bool pauseBeforeWrapAtMax = true);
+```
+
+Examples:
+
+```cpp
+int32_t dmxAddress = 1;
+int32_t mode = 0;
+int32_t dimmer = 100;
+
+MenuObject addressValue("");
+MenuObject modeValue("");
+MenuObject dimmerValue("");
+
+void setup() {
+  // Wrap enabled and pause enabled at both ends.
+  // Hold UP: A512 stops. Release UP. Press UP again: A001.
+  addressValue.bindValue(&dmxAddress, 1, 512, 1, "A%03ld", true, true, true);
+
+  // Wrap enabled, but no pause.
+  // 9 + UP immediately wraps to 0.
+  modeValue.bindValue(&mode, 0, 9, 1, "n%3ld", true, false, false);
+
+  // Wrap disabled. The value clamps between 0 and 100.
+  dimmerValue.bindValue(&dimmer, 0, 100, 5, "d%03ld", false);
+}
+```
+
+The older helpers still exist and can be used when you prefer separate commands:
+
+```cpp
+addressValue.bindValue(&dmxAddress, 1, 512, 1, "A%03ld", false);
+addressValue.setValueWrap(true);
+addressValue.configureValueStopBeforeWrap(true, true); // min, max
+```
+
+When using the built-in button helper, release detection is handled automatically. If you handle buttons manually, call `menu.clearCurrentValueWrapLock()` when the UP/DOWN button is released.
+
+---
+
+## v2.0.2 blinking dot
+
+Use the blinking dot helper for indicators such as DMX present, Art-Net active, or warning state. It is non-blocking and runs from `tick()`.
+
+Recommended pointer-driven style:
+
+```cpp
+bool dmxPresent = false;
+
+void setup() {
+  // The menu reads dmxPresent inside tick().
+  // true  = blink every 500 ms
+  // false = dot off
+  // final true = keep blinking while the display is sleeping
+  menu.configureBlinkingDot(0x01, 500, true, &dmxPresent, true);
+}
+
+void loop() {
+  menu.tick();
+  menu.updateButtonsNonBlocking();
+}
+```
+
+Loop-driven style is also supported:
+
+```cpp
+void setup() {
+  menu.configureBlinkingDot(0x01, 500, true);
+}
+
+void loop() {
+  menu.setBlinkingDotEnabled(dmxPresent); // Safe to call every loop.
+  menu.tick();
+}
+```
+
+`setBlinkingDotEnabled()` only resets the blink timer when the enabled state changes, so calling it continuously will not freeze the blinking dot. The optional fifth `configureBlinkingDot()` argument is `blinkWhenSleep`; set it to `true` when the dot must keep blinking on a blank/sleeping display, for example `menu.configureBlinkingDot(0x01, 500, true, &dmxPresent, true);`. The dot value is passed to `TM1637::setDisplayToString()` as a mask. Use the mask that matches your display/library wiring.
+
+---
+
+## Callbacks
 
 Callbacks are optional. They are useful when you want to save a value, refresh another part of your project, or print debug information.
 
 ```cpp
-void onEnter(MenuManager& manager, MenuObject* item) {
-  Serial.print("Enter: ");
-  Serial.println(item ? item->getName() : "NULL");
-}
-
-void onLeave(MenuManager& manager, MenuObject* item) {
-  Serial.print("Leave: ");
-  Serial.println(item ? item->getName() : "NULL");
-}
-
 void onValueChange(MenuManager& manager, MenuObject* item, int32_t value) {
-  Serial.print("Value changed: ");
   Serial.print(item ? item->getName() : "value");
   Serial.print(" = ");
   Serial.println(value);
 }
 
 void setup() {
-  menu.setCallbacks(onEnter, onLeave, onValueChange);
+  menu.setOnValueChangeCallback(onValueChange);
 }
 ```
 
 ---
 
-## v2.0.1 wrap/no-wrap navigation
+## Idle and display timeout helpers
 
-By default, navigation wraps around. That means pressing `nextItem()` on the last item goes back to the first item.
-
-Disable wrap when you want hard ends:
+Call `tick()` from `loop()` to process idle features.
 
 ```cpp
-menu.setNavigationWrap(false);
-```
-
-Re-enable wrap:
-
-```cpp
-menu.setNavigationWrap(true);
-```
-
----
-
-## v2.0.1 long-press acceleration
-
-The library stays independent from button libraries, so it does not detect long presses by itself. Your button handler can pass the hold time to `getAccelerationSteps()` and then use that result for faster value editing.
-
-```cpp
-uint32_t heldMs = millis() - buttonHoldStart;
-uint8_t steps = menu.getAccelerationSteps(heldMs);
-
-if (holdingUp) {
-  menu.incrementCurrentValue(steps);
+void setup() {
+  menu.configureDisplayTimeout(30000);                    // blank after 30 seconds
+  menu.configureIdleJump(60000, MENU_IDLE_RESET_TO_ROOT);  // root after 60 seconds
 }
-
-if (holdingDown) {
-  menu.decrementCurrentValue(steps);
-}
-```
-
-Default behavior:
-
-- First 500 ms: 1 step.
-- After that: one extra step every 150 ms.
-- Maximum: 10 steps per call.
-
-You can tune it:
-
-```cpp
-uint8_t steps = menu.getAccelerationSteps(heldMs, 700, 100, 20);
-```
-
----
-
-## v2.0.1 display timeout and idle jump
-
-Call `menu.tick()` from `loop()` to enable idle behavior.
-
-Blank the display after 30 seconds without button activity:
-
-```cpp
-menu.configureDisplayTimeout(30000);
 
 void loop() {
   menu.tick();
+  menu.updateButtonsNonBlocking();
 }
 ```
 
-Blank the display and return to root when the next button wakes it:
+---
 
-```cpp
-menu.configureDisplayTimeout(30000, true);
-```
+## Examples
 
-Automatically return to root after 60 seconds without button activity:
-
-```cpp
-menu.configureIdleJump(60000, MENU_IDLE_RESET_TO_ROOT);
-```
-
-Automatically jump to a specific menu item after 60 seconds:
-
-```cpp
-menu.configureIdleJump(60000, MENU_IDLE_JUMP_TO_MENU, &infoMenu);
-```
-
-Important: timeout and idle behavior only run when your sketch calls `menu.tick()` regularly.
+| Example | Shows |
+| --- | --- |
+| `simpleMenu` | Minimal manual menu tree. |
+| `valueMenu` | Numeric values, callbacks, timeout, idle jump, non-blocking buttons. |
+| `threeButtonMenu` | Three-button control layout. |
+| `fourButtonMenu` | Four-button control layout. |
+| `nonBlockingButtons` | Built-in `updateButtonsNonBlocking()` and repeat speed. |
+| `valueWrap` | Per-value wrap behavior. |
+| `stopBeforeWrap` | Stop at min/max until release before wrap. |
+| `blinkingDot` | Non-blocking blinking dot status indicator. |
 
 ---
 
@@ -301,20 +330,20 @@ Important: timeout and idle behavior only run when your sketch calls `menu.tick(
 
 | Method | Description |
 | --- | --- |
-| `MenuObject(const char* name, uint8_t dot = 0)` | Create a menu item using a lightweight string-literal pointer. Best for static menus. |
-| `MenuObject(const String& name, uint8_t dot = 0)` | Compatibility constructor for dynamic names. Copies the string internally. |
-| `bool addSubMenu(MenuObject* submenu)` | Add a submenu. Returns `false` if full or invalid. |
+| `MenuObject(const char* name, uint8_t dot = 0)` | Create a menu item using a lightweight string-literal pointer. |
+| `MenuObject(const String& name, uint8_t dot = 0)` | Compatibility constructor for dynamic names. |
+| `bool addSubMenu(MenuObject* submenu)` | Add a submenu. |
 | `bool setSubMenu(uint8_t index, MenuObject* submenu)` | Replace an existing submenu pointer. |
-| `void clearSubMenus()` | Remove all submenu links from the object. |
+| `void clearSubMenus()` | Remove all submenu links. |
 | `const char* getName() const` | Return the display label. |
-| `String getNameString() const` | Return the label as an Arduino `String` when old code needs it. |
+| `String getNameString() const` | Return the label as an Arduino `String`. |
 | `uint8_t getDot() const` | Return the dot mask/position value. |
-| `MenuObject* getSubMenu(uint8_t index) const` | Return a child menu by index. |
+| `MenuObject* getSubMenu(uint8_t index) const` | Return a child menu. |
 | `uint8_t getSubMenuCount() const` | Return the number of children. |
 | `bool hasSubMenus() const` | True when this item has children. |
 | `void setName(...)` | Change the label. |
 | `void setDot(uint8_t dot)` | Change the dot value. |
-| `void bindValue(...)` | Bind a numeric project variable to the menu item. |
+| `void bindValue(...)` | Bind a numeric project variable. Can also configure wrap and pause-before-wrap. |
 | `void unbindValue()` | Remove the numeric value binding. |
 | `bool isValueItem() const` | True when a value is bound. |
 | `bool setValue(int32_t value)` | Set and clamp the bound value. |
@@ -322,6 +351,10 @@ Important: timeout and idle behavior only run when your sketch calls `menu.tick(
 | `bool decrementValue(uint8_t steps = 1)` | Decrease the bound value. |
 | `int32_t getValue() const` | Read the bound value, or `0` if no value is bound. |
 | `void formatValue(char* buffer, size_t bufferSize) const` | Format the value for display. |
+| `void setValueWrap(bool enabled)` | Enable/disable value wrap for this item. |
+| `bool getValueWrap() const` | Read value-wrap state. |
+| `void configureValueStopBeforeWrap(bool min, bool max)` | Require release before wrapping at min and/or max. |
+| `void clearValueWrapLock()` | Notify the item that the edit button was released after stopping at an end. |
 
 ### `MenuManager`
 
@@ -333,26 +366,28 @@ Important: timeout and idle behavior only run when your sketch calls `menu.tick(
 | `bool previousItem()` | Select the previous item in the current menu. |
 | `bool jumpToMenu(MenuObject* target)` | Select any menu object inside the tree. |
 | `void resetToRoot()` | Return to the root menu and select the first item. |
-| `MenuObject* getRootMenu() const` | Get the root menu. |
 | `MenuObject* getCurrentMenu() const` | Get the currently selected visible menu item. |
-| `MenuObject* getCurrentContainer() const` | Get the menu level currently being browsed. |
-| `uint8_t getCurrentIndex() const` | Get the selected index in the current container. |
-| `uint8_t getDepth() const` | Get the current navigation depth. |
 | `bool incrementCurrentValue(uint8_t steps = 1)` | Increase the currently selected value item. |
 | `bool decrementCurrentValue(uint8_t steps = 1)` | Decrease the currently selected value item. |
 | `bool setCurrentValue(int32_t value)` | Set the currently selected value item. |
-| `bool showCurrentValue()` | Force-display the current value item. |
+| `void clearCurrentValueWrapLock()` | Notify the selected value that UP/DOWN was released after stop-before-wrap. |
 | `void setNavigationWrap(bool enabled)` | Enable or disable wrap-around navigation. |
-| `bool getNavigationWrap() const` | Read the wrap-around setting. |
 | `void setCallbacks(...)` | Set enter, leave, and value-change callbacks. |
 | `uint8_t getAccelerationSteps(...) const` | Convert long-press duration to edit steps. |
-| `void configureDisplayTimeout(uint32_t timeoutMs, bool wakeToRoot = false)` | Blank the display after idle time. |
-| `void configureIdleJump(uint32_t idleMs, MenuIdleAction action, MenuObject* target = nullptr)` | Return to root, jump to a menu, or blank after idle time. |
-| `void tick(uint32_t nowMs = millis())` | Process timeout and idle behavior. Call from `loop()`. |
+| `void configureButtonInput(...)` | Configure built-in `TM16xxButtons` handling. |
+| `void setButtonInputEnabled(bool enabled)` | Enable/disable built-in button handling. |
+| `void configureButtonRepeat(...)` | Configure UP/DOWN repeat timing. |
+| `MenuButtonAction updateButtonsNonBlocking(...)` | Poll/process buttons without `delay()`. |
+| `bool repeatHeldButton(...)` | Public repeat timing helper. |
+| `void configureDisplayTimeout(...)` | Blank the display after idle time. |
+| `void configureIdleJump(...)` | Return to root, jump to a menu, or blank after idle time. |
+| `void tick(uint32_t nowMs = millis())` | Process timeout, idle behavior, and blinking dot. |
+| `void configureBlinkingDot(...)` | Enable a non-blocking blinking dot, optionally linked to a live `bool` state pointer and optionally active while the display sleeps. |
+| `void clearBlinkingDot()` | Disable blinking dot and clear it. |
+| `void setBlinkingDotEnabled(bool enabled)` | Enable/disable blinking without changing settings. Safe to call every loop. |
 | `bool isDisplaySleeping() const` | True when the timeout helper has blanked the display. |
 | `void notifyActivity()` | Mark external activity and wake the display if needed. |
 | `void showCurrentMenu(bool dmxDot = false)` | Show the selected visible menu item. |
-| `void showCurrentScriptMenu(bool dmxDot = false)` | Show the current container label. |
 | `void showText(const char* text, uint8_t dot = 0)` | Write custom text to the TM1637 display. |
 | `void darkScreen(bool dmxDot = false)` | Blank the display. |
 | `void forceRefresh()` | Force the next display write even if text/dot are cached. |
@@ -382,21 +417,13 @@ build_flags =
 
 ---
 
-## v1.x to v2 migration notes
+## Migration notes
 
-Most menu declarations keep working:
-
-```cpp
-MenuObject mainMenu("MAIN");
-MenuObject valueMenu("", 4);
-```
-
-Important changes from v1.x:
+### v1.x to v2
 
 - `MenuObject::getName()` now returns `const char*` instead of `String` to avoid heap use in the common path.
 - Use `getNameString()` only when old code really needs an Arduino `String`.
 - Navigation methods now return `bool`, so you can detect whether a movement actually happened. Existing code may ignore the return value.
-- Debug macros are now configured with `TM1637_MENU_DEBUG` and `TM1637_MENU_DEBUG_EXTRA` instead of editing the library source.
 - `jumpToMenu()` selects the target item in its parent, so the target label is what you see immediately.
 
 Old code:
@@ -411,29 +438,25 @@ New code:
 Serial.println(menuManager.getCurrentMenu()->getName());
 ```
 
----
+### v2.0.1 to v2.0.2
 
-## v2.0.0 to v2.0.1 migration notes
+v2.0.2 is intended to be backwards compatible with v2.0.1.
 
-v2.0.1 is intended to be backwards compatible with v2.0.0.
-
-- Existing menu trees keep working.
-- Existing manual value-edit screens keep working.
-- Wrap-around navigation is still enabled by default.
-- New idle behavior is disabled until you call `configureDisplayTimeout()` or `configureIdleJump()` and call `tick()` from `loop()`.
-- Value items are only active after calling `bindValue()` on a `MenuObject`.
+- Existing manual button code still works.
+- Built-in button handling is disabled until you call `configureButtonInput()`.
+- Value wrap is disabled by default.
+- Blinking dot is disabled until you call `configureBlinkingDot()`. Pass a `bool*` state pointer for automatic status-driven blinking. Use the optional `blinkWhenSleep` argument when the status dot should remain visible while the display is blanked by sleep/timeout.
+- `tick()` should be called from `loop()` when using display timeout, idle jump, or blinking dot.
 
 ---
 
 ## Performance notes
 
-For best performance and lowest RAM usage:
-
 - Prefer string literals: `MenuObject brightnessMenu("bRtn");`
 - Avoid constructing menu labels in `loop()`.
 - Use static/global `MenuObject` instances and build the tree once in `setup()`.
 - Leave display caching enabled unless you intentionally need to force every write.
-- Call `forceRefresh()` after changing brightness, flipping the display, or reinitializing the TM1637 driver.
+- Use `updateButtonsNonBlocking()` instead of `delay()` debounce when using `TM16xxButtons`.
 - Use `bindValue()` for simple numeric settings instead of rebuilding text manually every loop.
 
 ---

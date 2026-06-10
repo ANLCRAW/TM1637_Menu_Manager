@@ -2,6 +2,39 @@
 
 All notable changes to this project are documented here.
 
+## [2.0.2] - 10-06-2026
+
+### Added
+
+- Built-in non-blocking button helper through `configureButtonInput()` and `updateButtonsNonBlocking()`.
+- Configurable held-button repeat speed through `configureButtonRepeat()`.
+- Public `repeatHeldButton()` helper for projects that want to reuse the repeat timing logic.
+- Edge-triggered ENTER/BACK behavior in the built-in button helper, so holding ENTER cannot repeatedly enter/exit the menu.
+- Per-value wrap support through `MenuObject::setValueWrap()`.
+- Stop-before-wrap support through `MenuObject::configureValueStopBeforeWrap()`. This lets a value stop at min/max while held, then wrap only after release and a new press.
+- Non-blocking blinking dot support through `configureBlinkingDot()`, `setBlinkingDotEnabled()`, and `clearBlinkingDot()`.
+- New examples: `nonBlockingButtons`, `valueWrap`, `stopBeforeWrap`, and `blinkingDot`.
+
+### Changed
+
+### Updated in same-version patch
+
+- Extended `MenuObject::bindValue()` with optional `valueWrap`, `pauseBeforeWrapAtMin`, and `pauseBeforeWrapAtMax` arguments.
+- Kept `setValueWrap()` and `configureValueStopBeforeWrap()` for backwards-compatible separate configuration.
+- Added optional live-state pointer support to `configureBlinkingDot()`, for example `configureBlinkingDot(0x01, 500, true, &dmxPresent)`.
+- Made `setBlinkingDotEnabled(dmxPresent)` safe to call every loop without resetting the blink timer continuously.
+- Expanded the `valueWrap`, `stopBeforeWrap`, and `blinkingDot` examples with more comments and real project style usage notes.
+- Added optional `blinkWhenSleep` support to `configureBlinkingDot()`, for example `configureBlinkingDot(0x01, 500, true, &dmxPresent, true)`.
+- Updated the `blinkingDot` example to demonstrate display timeout/sleep while the status dot keeps blinking.
+
+- Updated button examples to use non-blocking `updateButtonsNonBlocking()` instead of manual `delay()` debounce.
+- Updated README, ROADMAP, `keywords.txt`, and `library.properties` for v2.0.2.
+
+### Notes
+
+- v2.0.2 remains compatible with v2.0.1 menu trees.
+- Built-in button handling is optional. Existing sketches can keep calling `enterMenu()`, `exitMenu()`, `nextItem()`, and `previousItem()` manually.
+
 ## [2.0.1] - 10-06-2026
 
 ### Added

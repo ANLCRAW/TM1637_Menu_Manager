@@ -13,7 +13,6 @@
 #define UP    0x02
 #define DOWN  0x200
 
-#define DEBOUNCE_DELAY 180
 
 int32_t printValue = 1;
 
@@ -49,47 +48,12 @@ void setup() {
         subsub1.addSubMenu(&valueMenu);
 
   menuManager.configureDisplayTimeout(30000);
+  menuManager.configureButtonInput(&buttons, MENU, ENTER, UP, DOWN);
+  menuManager.configureButtonRepeat(450, 120);
   menuManager.showCurrentMenu();
 }
 
 void loop() {
   menuManager.tick();
-
-  uint32_t pressed = buttons.tick();
-  if (!pressed) {
-    return;
-  }
-
-  if (menuManager.getCurrentMenu() && menuManager.getCurrentMenu()->isValueItem()) {
-    if (pressed == UP) {
-      menuManager.incrementCurrentValue();
-    } else if (pressed == DOWN) {
-      menuManager.decrementCurrentValue();
-    } else if (pressed == ENTER) {
-      menuManager.exitMenu();
-    }
-
-    delay(DEBOUNCE_DELAY);
-    return;
-  }
-
-  switch (pressed) {
-    case MENU:
-      menuManager.enterMenu();
-      break;
-
-    case ENTER:
-      menuManager.exitMenu();
-      break;
-
-    case UP:
-      menuManager.nextItem();
-      break;
-
-    case DOWN:
-      menuManager.previousItem();
-      break;
-  }
-
-  delay(DEBOUNCE_DELAY);
+  menuManager.updateButtonsNonBlocking();
 }

@@ -47,55 +47,21 @@ void setup() {
 
   mainMenu.addSubMenu(&addressMenu);
     addressMenu.addSubMenu(&addressValue);
-
   mainMenu.addSubMenu(&brightnessMenu);
     brightnessMenu.addSubMenu(&brightnessValue);
-
   mainMenu.addSubMenu(&speedMenu);
     speedMenu.addSubMenu(&speedValue);
-
   mainMenu.addSubMenu(&infoMenu);
 
   menu.setOnValueChangeCallback(onValueChange);
-  menu.configureDisplayTimeout(30000);                 // Blank after 30 seconds.
-  menu.configureIdleJump(60000, MENU_IDLE_RESET_TO_ROOT); // Return to root after 60 seconds.
+  menu.configureDisplayTimeout(30000);
+  menu.configureIdleJump(60000, MENU_IDLE_RESET_TO_ROOT);
+  menu.configureButtonInput(&buttons, ENTER, BACK, UP, DOWN);
+  menu.configureButtonRepeat(450, 120);
   menu.showCurrentMenu();
 }
 
 void loop() {
   menu.tick();
-
-  uint32_t pressed = buttons.tick();
-  if (!pressed) {
-    return;
-  }
-
-  if (menu.getCurrentMenu() && menu.getCurrentMenu()->isValueItem()) {
-    if (pressed == UP) {
-      menu.incrementCurrentValue();
-    } else if (pressed == DOWN) {
-      menu.decrementCurrentValue();
-    } else if (pressed == ENTER || pressed == BACK) {
-      menu.exitMenu();
-    }
-    delay(180);
-    return;
-  }
-
-  switch (pressed) {
-    case ENTER:
-      menu.enterMenu();
-      break;
-    case BACK:
-      menu.exitMenu();
-      break;
-    case UP:
-      menu.nextItem();
-      break;
-    case DOWN:
-      menu.previousItem();
-      break;
-  }
-
-  delay(180);
+  menu.updateButtonsNonBlocking();
 }

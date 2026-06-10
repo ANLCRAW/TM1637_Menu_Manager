@@ -8,10 +8,10 @@
 #include <stdint.h>
 #include "tm1637menuObject.h"
 
-#define TM1637_MENU_MANAGER_VERSION "2.0.1"
+#define TM1637_MENU_MANAGER_VERSION "2.0.2"
 #define TM1637_MENU_MANAGER_VERSION_MAJOR 2
 #define TM1637_MENU_MANAGER_VERSION_MINOR 0
-#define TM1637_MENU_MANAGER_VERSION_PATCH 1
+#define TM1637_MENU_MANAGER_VERSION_PATCH 2
 
 #ifndef TM1637_MENU_MAX_DEPTH
 #define TM1637_MENU_MAX_DEPTH 8
@@ -73,6 +73,14 @@ enum MenuIdleAction : uint8_t {
     MENU_IDLE_JUMP_TO_MENU
 };
 
+enum MenuButtonAction : uint8_t {
+    MENU_BUTTON_NONE = 0,
+    MENU_BUTTON_ENTER,
+    MENU_BUTTON_BACK,
+    MENU_BUTTON_UP,
+    MENU_BUTTON_DOWN
+};
+
 class MenuManager {
 public:
     MenuManager(TM1637* display, MenuObject* rootMenu);
@@ -95,6 +103,7 @@ public:
     bool decrementCurrentValue(uint8_t steps = 1);
     bool setCurrentValue(int32_t value);
     bool showCurrentValue();
+    void clearCurrentValueWrapLock();
 
     void setNavigationWrap(bool enabled);
     bool getNavigationWrap() const;
@@ -111,6 +120,19 @@ public:
                                  uint16_t fastStepMs = 150,
                                  uint8_t maxSteps = 10) const;
 
+    void configureButtonInput(TM16xxButtons* buttons,
+                              uint32_t enterMask,
+                              uint32_t backMask,
+                              uint32_t upMask,
+                              uint32_t downMask);
+    void setButtonInputEnabled(bool enabled);
+    bool getButtonInputEnabled() const;
+    void configureButtonRepeat(uint16_t firstRepeatMs = 450,
+                               uint16_t repeatMs = 120);
+    MenuButtonAction updateButtonsNonBlocking(uint32_t nowMs = millis());
+    MenuButtonAction updateButtonsNonBlocking(uint32_t pressedMask, uint32_t nowMs);
+    bool repeatHeldButton(MenuButtonAction action, bool isHeld, uint32_t nowMs);
+
     void configureDisplayTimeout(uint32_t timeoutMs, bool wakeToRoot = false);
     void clearDisplayTimeout();
     void configureIdleJump(uint32_t idleMs,
@@ -118,6 +140,15 @@ public:
                            MenuObject* targetMenu = nullptr);
     void clearIdleJump();
     void tick(uint32_t nowMs = millis());
+    void configureBlinkingDot(uint8_t dot,
+                              uint16_t intervalMs = 500,
+                              bool startOn = true,
+                              const bool* activeWhen = nullptr,
+                              bool blinkWhenSleep = false);
+    void clearBlinkingDot();
+    void setBlinkingDotEnabled(bool enabled);
+    bool getBlinkingDotEnabled() const;
+    bool getBlinkingDotState() const;
     bool isDisplaySleeping() const;
     void notifyActivity();
 
@@ -142,6 +173,15 @@ private:
     uint8_t _currentIndex;
     bool _navigationWrap;
 
+    TM16xxButtons* _buttons;
+    uint32_t _buttonMasks[5];
+    bool _buttonInputEnabled;
+    uint16_t _buttonFirstRepeatMs;
+    uint16_t _buttonRepeatMs;
+    bool _buttonHeld[5];
+    uint32_t _buttonPressedAt[5];
+    uint32_t _buttonLastRepeatAt[5];
+
     MenuEventCallback _onEnter;
     MenuEventCallback _onLeave;
     MenuValueCallback _onValueChange;
@@ -156,6 +196,14 @@ private:
     MenuObject* _idleTarget;
     bool _idleJumpDone;
 
+    uint8_t _blinkDot;
+    uint16_t _blinkIntervalMs;
+    uint32_t _lastBlinkMs;
+    bool _blinkEnabled;
+    bool _blinkState;
+    const bool* _blinkActiveWhen;
+    bool _blinkWhenSleep;
+
 #if TM1637_MENU_ENABLE_DISPLAY_CACHE
     char _lastText[TM1637_MENU_TEXT_CACHE_SIZE];
     uint8_t _lastDot;
@@ -167,6 +215,11 @@ private:
     void fireEnter(MenuObject* item);
     void fireLeave(MenuObject* item);
     void fireValueChange(MenuObject* item);
+    MenuButtonAction actionFromMask(uint32_t pressedMask) const;
+    bool applyButtonAction(MenuButtonAction action, uint32_t nowMs);
+    void releaseButtonState();
+    bool blinkConditionActive() const;
+    uint8_t activeBlinkDot() const;
 
     bool findMenuPath(MenuObject* root,
                       MenuObject* target,

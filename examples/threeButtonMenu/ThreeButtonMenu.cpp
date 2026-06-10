@@ -36,25 +36,12 @@ void setup() {
 
   // 3-button UI: SELECT enters, UP/DOWN navigate or edit.
   // To go back from a submenu, press SELECT while a value item is selected.
+  menu.configureButtonInput(&buttons, SELECT, SELECT, UP, DOWN);
+  menu.configureButtonRepeat(450, 120);
   menu.showCurrentMenu();
 }
 
 void loop() {
-  uint32_t pressed = buttons.tick();
-  if (!pressed) {
-    return;
-  }
-
-  MenuObject* current = menu.getCurrentMenu();
-  if (current && current->isValueItem()) {
-    if (pressed == UP) menu.incrementCurrentValue();
-    if (pressed == DOWN) menu.decrementCurrentValue();
-    if (pressed == SELECT) menu.exitMenu();
-  } else {
-    if (pressed == SELECT) menu.enterMenu();
-    if (pressed == UP) menu.nextItem();
-    if (pressed == DOWN) menu.previousItem();
-  }
-
-  delay(180);
+  menu.tick();
+  menu.updateButtonsNonBlocking();
 }

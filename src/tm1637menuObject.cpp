@@ -10,7 +10,14 @@ MenuObject::MenuObject(const char* name, uint8_t dot)
       _minValue(0),
       _maxValue(0),
       _step(1),
-      _valueFormat("%4ld") {
+      _valueFormat("%4ld"),
+      _valueWrap(false),
+      _stopAtMinBeforeWrap(false),
+      _stopAtMaxBeforeWrap(false),
+      _wrapLockedMin(false),
+      _wrapLockedMax(false),
+      _wrapReadyMin(false),
+      _wrapReadyMax(false) {
     for (uint8_t i = 0; i < TM1637_MENU_MAX_SUBMENUS; ++i) {
         _subMenus[i] = nullptr;
     }
@@ -25,7 +32,14 @@ MenuObject::MenuObject(const String& name, uint8_t dot)
       _minValue(0),
       _maxValue(0),
       _step(1),
-      _valueFormat("%4ld") {
+      _valueFormat("%4ld"),
+      _valueWrap(false),
+      _stopAtMinBeforeWrap(false),
+      _stopAtMaxBeforeWrap(false),
+      _wrapLockedMin(false),
+      _wrapLockedMax(false),
+      _wrapReadyMin(false),
+      _wrapReadyMax(false) {
     _name = _ownedName.c_str();
     for (uint8_t i = 0; i < TM1637_MENU_MAX_SUBMENUS; ++i) {
         _subMenus[i] = nullptr;
@@ -102,7 +116,10 @@ void MenuObject::bindValue(int32_t* value,
                            int32_t minValue,
                            int32_t maxValue,
                            int32_t step,
-                           const char* format) {
+                           const char* format,
+                           bool valueWrap,
+                           bool pauseBeforeWrapAtMin,
+                           bool pauseBeforeWrapAtMax) {
     _value = value;
     _minValue = minValue;
     _maxValue = maxValue;
@@ -117,6 +134,16 @@ void MenuObject::bindValue(int32_t* value,
         _minValue = _maxValue;
         _maxValue = tmp;
     }
+
+    // v2.0.2 patch: bindValue can now configure wrap and pause-before-wrap
+    // in one line. The pause options are only meaningful when wrap is enabled.
+    _valueWrap = valueWrap;
+    _stopAtMinBeforeWrap = valueWrap && pauseBeforeWrapAtMin;
+    _stopAtMaxBeforeWrap = valueWrap && pauseBeforeWrapAtMax;
+    _wrapLockedMin = false;
+    _wrapLockedMax = false;
+    _wrapReadyMin = false;
+    _wrapReadyMax = false;
 
     if (_value) {
         *_value = clampValue(*_value);
@@ -142,6 +169,10 @@ bool MenuObject::setValue(int32_t value) {
     }
 
     *_value = clamped;
+    _wrapLockedMin = false;
+    _wrapLockedMax = false;
+    _wrapReadyMin = false;
+    _wrapReadyMax = false;
     return true;
 }
 
@@ -151,7 +182,39 @@ bool MenuObject::incrementValue(uint8_t steps) {
     }
 
     int32_t delta = _step * static_cast<int32_t>(steps == 0 ? 1 : steps);
-    return setValue(*_value + delta);
+    int32_t current = *_value;
+
+    if (current >= _maxValue) {
+        if (!_valueWrap) {
+            return false;
+        }
+        if (_stopAtMaxBeforeWrap && !_wrapReadyMax) {
+            _wrapLockedMax = true;
+            return false;
+        }
+        *_value = _minValue;
+        _wrapLockedMin = false;
+        _wrapLockedMax = false;
+        _wrapReadyMin = false;
+        _wrapReadyMax = false;
+        return true;
+    }
+
+    int32_t next = current + delta;
+    if (next > _maxValue) {
+        next = _maxValue;
+    }
+
+    if (next == current) {
+        return false;
+    }
+
+    *_value = next;
+    _wrapLockedMin = false;
+    _wrapLockedMax = false;
+    _wrapReadyMin = false;
+    _wrapReadyMax = false;
+    return true;
 }
 
 bool MenuObject::decrementValue(uint8_t steps) {
@@ -160,7 +223,39 @@ bool MenuObject::decrementValue(uint8_t steps) {
     }
 
     int32_t delta = _step * static_cast<int32_t>(steps == 0 ? 1 : steps);
-    return setValue(*_value - delta);
+    int32_t current = *_value;
+
+    if (current <= _minValue) {
+        if (!_valueWrap) {
+            return false;
+        }
+        if (_stopAtMinBeforeWrap && !_wrapReadyMin) {
+            _wrapLockedMin = true;
+            return false;
+        }
+        *_value = _maxValue;
+        _wrapLockedMin = false;
+        _wrapLockedMax = false;
+        _wrapReadyMin = false;
+        _wrapReadyMax = false;
+        return true;
+    }
+
+    int32_t next = current - delta;
+    if (next < _minValue) {
+        next = _minValue;
+    }
+
+    if (next == current) {
+        return false;
+    }
+
+    *_value = next;
+    _wrapLockedMin = false;
+    _wrapLockedMax = false;
+    _wrapReadyMin = false;
+    _wrapReadyMax = false;
+    return true;
 }
 
 int32_t MenuObject::getValue() const {
@@ -198,6 +293,46 @@ void MenuObject::formatValue(char* buffer, size_t bufferSize) const {
     }
 
     snprintf(buffer, bufferSize, getValueFormat(), static_cast<long>(*_value));
+}
+
+void MenuObject::setValueWrap(bool enabled) {
+    _valueWrap = enabled;
+    _wrapLockedMin = false;
+    _wrapLockedMax = false;
+    _wrapReadyMin = false;
+    _wrapReadyMax = false;
+}
+
+bool MenuObject::getValueWrap() const {
+    return _valueWrap;
+}
+
+void MenuObject::configureValueStopBeforeWrap(bool stopAtMin, bool stopAtMax) {
+    _stopAtMinBeforeWrap = stopAtMin;
+    _stopAtMaxBeforeWrap = stopAtMax;
+    _wrapLockedMin = false;
+    _wrapLockedMax = false;
+    _wrapReadyMin = false;
+    _wrapReadyMax = false;
+}
+
+bool MenuObject::getStopAtMinBeforeWrap() const {
+    return _stopAtMinBeforeWrap;
+}
+
+bool MenuObject::getStopAtMaxBeforeWrap() const {
+    return _stopAtMaxBeforeWrap;
+}
+
+void MenuObject::clearValueWrapLock() {
+    if (_wrapLockedMin) {
+        _wrapReadyMin = true;
+    }
+    if (_wrapLockedMax) {
+        _wrapReadyMax = true;
+    }
+    _wrapLockedMin = false;
+    _wrapLockedMax = false;
 }
 
 int32_t MenuObject::clampValue(int32_t value) const {

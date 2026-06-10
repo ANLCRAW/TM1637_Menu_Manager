@@ -8,6 +8,10 @@ MenuManager::MenuManager(TM1637* display, MenuObject* rootMenu)
       _menuStackPointer(0),
       _currentIndex(0),
       _navigationWrap(true),
+      _buttons(nullptr),
+      _buttonInputEnabled(false),
+      _buttonFirstRepeatMs(450),
+      _buttonRepeatMs(120),
       _onEnter(nullptr),
       _onLeave(nullptr),
       _onValueChange(nullptr),
@@ -18,12 +22,25 @@ MenuManager::MenuManager(TM1637* display, MenuObject* rootMenu)
       _idleJumpMs(0),
       _idleAction(MENU_IDLE_NONE),
       _idleTarget(nullptr),
-      _idleJumpDone(false) {
+      _idleJumpDone(false),
+      _blinkDot(0),
+      _blinkIntervalMs(500),
+      _lastBlinkMs(0),
+      _blinkEnabled(false),
+      _blinkState(false),
+      _blinkActiveWhen(nullptr),
+      _blinkWhenSleep(false) {
     for (uint8_t i = 0; i < TM1637_MENU_MAX_DEPTH; ++i) {
         _menuStack[i] = nullptr;
         _indexStack[i] = 0;
     }
     _indexStack[TM1637_MENU_MAX_DEPTH] = 0;
+    for (uint8_t i = 0; i < 5; ++i) {
+        _buttonMasks[i] = 0;
+        _buttonHeld[i] = false;
+        _buttonPressedAt[i] = 0;
+        _buttonLastRepeatAt[i] = 0;
+    }
 
 #if TM1637_MENU_ENABLE_DISPLAY_CACHE
     _lastText[0] = '\0';
@@ -357,6 +374,13 @@ bool MenuManager::showCurrentValue() {
     return true;
 }
 
+void MenuManager::clearCurrentValueWrapLock() {
+    MenuObject* item = getCurrentMenu();
+    if (item && item->isValueItem()) {
+        item->clearValueWrapLock();
+    }
+}
+
 void MenuManager::setNavigationWrap(bool enabled) {
     _navigationWrap = enabled;
 }
@@ -404,6 +428,99 @@ uint8_t MenuManager::getAccelerationSteps(uint32_t heldMs,
     return static_cast<uint8_t>(steps);
 }
 
+void MenuManager::configureButtonInput(TM16xxButtons* buttons,
+                                       uint32_t enterMask,
+                                       uint32_t backMask,
+                                       uint32_t upMask,
+                                       uint32_t downMask) {
+    _buttons = buttons;
+    _buttonMasks[MENU_BUTTON_ENTER] = enterMask;
+    _buttonMasks[MENU_BUTTON_BACK] = backMask;
+    _buttonMasks[MENU_BUTTON_UP] = upMask;
+    _buttonMasks[MENU_BUTTON_DOWN] = downMask;
+    _buttonInputEnabled = (_buttons != nullptr);
+    releaseButtonState();
+}
+
+void MenuManager::setButtonInputEnabled(bool enabled) {
+    _buttonInputEnabled = enabled;
+    if (!enabled) {
+        releaseButtonState();
+    }
+}
+
+bool MenuManager::getButtonInputEnabled() const {
+    return _buttonInputEnabled;
+}
+
+void MenuManager::configureButtonRepeat(uint16_t firstRepeatMs, uint16_t repeatMs) {
+    _buttonFirstRepeatMs = firstRepeatMs;
+    _buttonRepeatMs = (repeatMs == 0) ? 1 : repeatMs;
+}
+
+MenuButtonAction MenuManager::updateButtonsNonBlocking(uint32_t nowMs) {
+    if (!_buttonInputEnabled || !_buttons) {
+        return MENU_BUTTON_NONE;
+    }
+    return updateButtonsNonBlocking(_buttons->tick(), nowMs);
+}
+
+MenuButtonAction MenuManager::updateButtonsNonBlocking(uint32_t pressedMask, uint32_t nowMs) {
+    if (!_buttonInputEnabled) {
+        return MENU_BUTTON_NONE;
+    }
+
+    MenuButtonAction action = actionFromMask(pressedMask);
+    if (action == MENU_BUTTON_NONE) {
+        releaseButtonState();
+        clearCurrentValueWrapLock();
+        return MENU_BUTTON_NONE;
+    }
+
+    bool trigger = repeatHeldButton(action, true, nowMs);
+    if (!trigger) {
+        return MENU_BUTTON_NONE;
+    }
+
+    return applyButtonAction(action, nowMs) ? action : MENU_BUTTON_NONE;
+}
+
+bool MenuManager::repeatHeldButton(MenuButtonAction action, bool isHeld, uint32_t nowMs) {
+    uint8_t index = static_cast<uint8_t>(action);
+    if (index == 0 || index > MENU_BUTTON_DOWN) {
+        return false;
+    }
+
+    if (!isHeld) {
+        _buttonHeld[index] = false;
+        _buttonPressedAt[index] = 0;
+        _buttonLastRepeatAt[index] = 0;
+        return false;
+    }
+
+    if (!_buttonHeld[index]) {
+        _buttonHeld[index] = true;
+        _buttonPressedAt[index] = nowMs;
+        _buttonLastRepeatAt[index] = nowMs;
+        return true;
+    }
+
+    // ENTER and BACK are edge-triggered by design. This prevents enter/exit
+    // bouncing while a button is held.
+    if (action == MENU_BUTTON_ENTER || action == MENU_BUTTON_BACK) {
+        return false;
+    }
+
+    uint32_t heldFor = nowMs - _buttonPressedAt[index];
+    uint32_t sinceRepeat = nowMs - _buttonLastRepeatAt[index];
+    if (heldFor < _buttonFirstRepeatMs || sinceRepeat < _buttonRepeatMs) {
+        return false;
+    }
+
+    _buttonLastRepeatAt[index] = nowMs;
+    return true;
+}
+
 void MenuManager::configureDisplayTimeout(uint32_t timeoutMs, bool wakeToRoot) {
     _displayTimeoutMs = timeoutMs;
     _wakeToRoot = wakeToRoot;
@@ -432,6 +549,32 @@ void MenuManager::clearIdleJump() {
 }
 
 void MenuManager::tick(uint32_t nowMs) {
+    const bool blinkActive = blinkConditionActive();
+    if (_blinkEnabled && !blinkActive && _blinkState) {
+        _blinkState = false;
+        forceRefresh();
+        if (_displaySleeping) {
+            if (_blinkWhenSleep) {
+                darkScreen();
+            }
+        } else {
+            showCurrentMenu();
+        }
+    }
+
+    if (_blinkEnabled && blinkActive && _blinkIntervalMs > 0 && nowMs - _lastBlinkMs >= _blinkIntervalMs) {
+        _lastBlinkMs = nowMs;
+        _blinkState = !_blinkState;
+        forceRefresh();
+        if (_displaySleeping) {
+            if (_blinkWhenSleep) {
+                darkScreen();
+            }
+        } else {
+            showCurrentMenu();
+        }
+    }
+
     if (_lastActivityMs == 0) {
         _lastActivityMs = nowMs;
     }
@@ -467,8 +610,8 @@ void MenuManager::tick(uint32_t nowMs) {
                 }
                 break;
             case MENU_IDLE_DARK_SCREEN:
-                darkScreen();
                 _displaySleeping = true;
+                darkScreen();
                 break;
             case MENU_IDLE_NONE:
             default:
@@ -478,9 +621,74 @@ void MenuManager::tick(uint32_t nowMs) {
     }
 
     if (_displayTimeoutMs > 0 && !_displaySleeping && idleFor >= _displayTimeoutMs) {
-        darkScreen();
         _displaySleeping = true;
+        darkScreen();
     }
+}
+
+void MenuManager::configureBlinkingDot(uint8_t dot,
+                                      uint16_t intervalMs,
+                                      bool startOn,
+                                      const bool* activeWhen,
+                                      bool blinkWhenSleep) {
+    _blinkDot = dot;
+    _blinkIntervalMs = (intervalMs == 0) ? 1 : intervalMs;
+    _blinkActiveWhen = activeWhen;
+    _blinkWhenSleep = blinkWhenSleep;
+    _blinkState = startOn && (activeWhen == nullptr || *activeWhen);
+    _blinkEnabled = true;
+    _lastBlinkMs = millis();
+    forceRefresh();
+    if (_displaySleeping) {
+        if (_blinkWhenSleep) {
+            darkScreen();
+        }
+    } else {
+        showCurrentMenu();
+    }
+}
+
+void MenuManager::clearBlinkingDot() {
+    _blinkEnabled = false;
+    _blinkState = false;
+    _blinkActiveWhen = nullptr;
+    _blinkWhenSleep = false;
+    forceRefresh();
+    if (_displaySleeping) {
+        darkScreen();
+    } else {
+        showCurrentMenu();
+    }
+}
+
+void MenuManager::setBlinkingDotEnabled(bool enabled) {
+    // Safe to call every loop with a live state such as dmxPresent.
+    // The blink timer is only reset when the enabled state actually changes.
+    if (_blinkEnabled == enabled) {
+        return;
+    }
+
+    _blinkEnabled = enabled;
+    if (!enabled) {
+        _blinkState = false;
+    }
+    _lastBlinkMs = millis();
+    forceRefresh();
+    if (_displaySleeping) {
+        if (_blinkWhenSleep) {
+            darkScreen();
+        }
+    } else {
+        showCurrentMenu();
+    }
+}
+
+bool MenuManager::getBlinkingDotEnabled() const {
+    return _blinkEnabled;
+}
+
+bool MenuManager::getBlinkingDotState() const {
+    return _blinkState;
 }
 
 bool MenuManager::isDisplaySleeping() const {
@@ -503,7 +711,11 @@ void MenuManager::showCurrentScriptMenu(bool dmxDot) {
 }
 
 void MenuManager::darkScreen(bool dmxDot) {
-    showText("    ", dmxDot ? 1 : 0);
+    uint8_t dot = dmxDot ? 1 : 0;
+    if (_blinkWhenSleep && _displaySleeping) {
+        dot = static_cast<uint8_t>(dot | activeBlinkDot());
+    }
+    showText("    ", dot);
 }
 
 void MenuManager::showText(const char* text, uint8_t dot) {
@@ -574,6 +786,77 @@ void MenuManager::fireValueChange(MenuObject* item) {
     }
 }
 
+MenuButtonAction MenuManager::actionFromMask(uint32_t pressedMask) const {
+    if ((_buttonMasks[MENU_BUTTON_ENTER] != 0) && ((pressedMask & _buttonMasks[MENU_BUTTON_ENTER]) != 0)) {
+        return MENU_BUTTON_ENTER;
+    }
+    if ((_buttonMasks[MENU_BUTTON_BACK] != 0) && ((pressedMask & _buttonMasks[MENU_BUTTON_BACK]) != 0)) {
+        return MENU_BUTTON_BACK;
+    }
+    if ((_buttonMasks[MENU_BUTTON_UP] != 0) && ((pressedMask & _buttonMasks[MENU_BUTTON_UP]) != 0)) {
+        return MENU_BUTTON_UP;
+    }
+    if ((_buttonMasks[MENU_BUTTON_DOWN] != 0) && ((pressedMask & _buttonMasks[MENU_BUTTON_DOWN]) != 0)) {
+        return MENU_BUTTON_DOWN;
+    }
+    return MENU_BUTTON_NONE;
+}
+
+bool MenuManager::applyButtonAction(MenuButtonAction action, uint32_t nowMs) {
+    MenuObject* current = getCurrentMenu();
+    if (current && current->isValueItem()) {
+        uint32_t heldMs = 0;
+        uint8_t index = static_cast<uint8_t>(action);
+        if (index <= MENU_BUTTON_DOWN && _buttonHeld[index]) {
+            heldMs = nowMs - _buttonPressedAt[index];
+        }
+        uint8_t steps = getAccelerationSteps(heldMs);
+
+        switch (action) {
+            case MENU_BUTTON_UP:
+                return incrementCurrentValue(steps);
+            case MENU_BUTTON_DOWN:
+                return decrementCurrentValue(steps);
+            case MENU_BUTTON_ENTER:
+            case MENU_BUTTON_BACK:
+                return exitMenu();
+            case MENU_BUTTON_NONE:
+            default:
+                return false;
+        }
+    }
+
+    switch (action) {
+        case MENU_BUTTON_ENTER:
+            return enterMenu();
+        case MENU_BUTTON_BACK:
+            return exitMenu();
+        case MENU_BUTTON_UP:
+            return nextItem();
+        case MENU_BUTTON_DOWN:
+            return previousItem();
+        case MENU_BUTTON_NONE:
+        default:
+            return false;
+    }
+}
+
+void MenuManager::releaseButtonState() {
+    for (uint8_t i = 0; i < 5; ++i) {
+        _buttonHeld[i] = false;
+        _buttonPressedAt[i] = 0;
+        _buttonLastRepeatAt[i] = 0;
+    }
+}
+
+bool MenuManager::blinkConditionActive() const {
+    return _blinkActiveWhen == nullptr || *_blinkActiveWhen;
+}
+
+uint8_t MenuManager::activeBlinkDot() const {
+    return (_blinkEnabled && blinkConditionActive() && _blinkState) ? _blinkDot : 0;
+}
+
 bool MenuManager::findMenuPath(MenuObject* root,
                                MenuObject* target,
                                uint8_t depth,
@@ -620,7 +903,7 @@ void MenuManager::showMenuObject(MenuObject* item, bool dmxDot) {
         return;
     }
 
-    uint8_t dot = static_cast<uint8_t>(item->getDot() + (dmxDot ? 1 : 0));
+    uint8_t dot = static_cast<uint8_t>(item->getDot() | (dmxDot ? 1 : 0) | activeBlinkDot());
 
     if (item->isValueItem()) {
         char buffer[TM1637_MENU_TEXT_CACHE_SIZE];

@@ -13,12 +13,17 @@ This roadmap tracks planned and completed improvements for the TM1637 Menu Manag
 - Added optional configurable idle jump behavior. After no button activity, the menu can return to root or jump to a configured menu item.
 - Added fast value scrolling support by combining `getAccelerationSteps()` with `incrementCurrentValue()` or `decrementCurrentValue()`.
 
-## v2.0.2 - Display behavior
+## v2.0.2 - Non-blocking input and value-end behavior - Completed
 
-- Make updateButtonsNonBlocking() and repeatHeldButton() part of the library. The option for the user is to enable/disable it and change the speed
-- Add Value Wrap option per value menu item
-- Add Stop Scroll option on the highest or/and lowest value - first release button before wrap (if enabled)
-- Add non blocking blinking dot - user can chuse the dot posision (for example indication that dmx is pressent)
+- Made `updateButtonsNonBlocking()` and `repeatHeldButton()` part of the library. Users can enable/disable built-in button handling and configure the repeat speed.
+- Added per-value wrap behavior with `MenuObject::setValueWrap()`.
+- Added stop-before-wrap behavior with `MenuObject::configureValueStopBeforeWrap()`. A held button stops at the minimum/maximum first; after release, the next press can wrap if wrapping is enabled.
+- Extended `bindValue()` so value wrap and pause-before-wrap can be configured in one command.
+- Added non-blocking blinking dot support with `configureBlinkingDot()`, `setBlinkingDotEnabled()`, and `clearBlinkingDot()`. Useful for DMX-present or status indicators.
+- Added optional pointer-driven blinking dot state, for example `configureBlinkingDot(0x01, 500, true, &dmxPresent)`.
+- Added optional `blinkWhenSleep` blinking-dot behavior, for example `configureBlinkingDot(0x01, 500, true, &dmxPresent, true)`.
+- Made loop-driven `setBlinkingDotEnabled(dmxPresent)` safe to call every loop.
+- Added one example for every v2.0.2 roadmap feature and expanded the examples with more comments.
 
 ## v2.1.0 - Display behavior
 
@@ -45,6 +50,6 @@ This roadmap tracks planned and completed improvements for the TM1637 Menu Manag
 
 - No dynamic allocation in normal static-menu use.
 - Keep menu declarations simple and readable.
-- Keep the library independent from button libraries.
+- Keep button handling optional so projects can still use their own button libraries or direct calls.
 - Make the common path fast on ESP32 and small AVR boards.
 - Keep examples close to real production setups: DMX address, channel, static color, brightness, speed, display settings, and info menus.

@@ -39,7 +39,10 @@ public:
                    int32_t minValue,
                    int32_t maxValue,
                    int32_t step = 1,
-                   const char* format = "%4ld");
+                   const char* format = "%4ld",
+                   bool valueWrap = true,
+                   bool pauseBeforeWrapAtMin = true,
+                   bool pauseBeforeWrapAtMax = true);
     void unbindValue();
     bool isValueItem() const;
     bool setValue(int32_t value);
@@ -53,6 +56,14 @@ public:
     void setValueFormat(const char* format);
     void formatValue(char* buffer, size_t bufferSize) const;
 
+    // v2.0.2 value-end behavior helpers.
+    void setValueWrap(bool enabled);
+    bool getValueWrap() const;
+    void configureValueStopBeforeWrap(bool stopAtMin, bool stopAtMax);
+    bool getStopAtMinBeforeWrap() const;
+    bool getStopAtMaxBeforeWrap() const;
+    void clearValueWrapLock();
+
 private:
     const char* _name;
     String _ownedName;
@@ -65,6 +76,13 @@ private:
     int32_t _maxValue;
     int32_t _step;
     const char* _valueFormat;
+    bool _valueWrap;
+    bool _stopAtMinBeforeWrap;
+    bool _stopAtMaxBeforeWrap;
+    bool _wrapLockedMin;
+    bool _wrapLockedMax;
+    bool _wrapReadyMin;
+    bool _wrapReadyMax;
 
     int32_t clampValue(int32_t value) const;
 };

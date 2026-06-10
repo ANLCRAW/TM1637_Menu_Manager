@@ -40,26 +40,12 @@ void setup() {
   mainMenu.addSubMenu(&infoMenu);
 
   menu.setNavigationWrap(false); // Stop at the first/last item instead of wrapping.
+  menu.configureButtonInput(&buttons, ENTER, BACK, UP, DOWN);
+  menu.configureButtonRepeat(450, 120);
   menu.showCurrentMenu();
 }
 
 void loop() {
-  uint32_t pressed = buttons.tick();
-  if (!pressed) {
-    return;
-  }
-
-  MenuObject* current = menu.getCurrentMenu();
-  if (current && current->isValueItem()) {
-    if (pressed == UP) menu.incrementCurrentValue();
-    if (pressed == DOWN) menu.decrementCurrentValue();
-    if (pressed == ENTER || pressed == BACK) menu.exitMenu();
-  } else {
-    if (pressed == ENTER) menu.enterMenu();
-    if (pressed == BACK) menu.exitMenu();
-    if (pressed == UP) menu.nextItem();
-    if (pressed == DOWN) menu.previousItem();
-  }
-
-  delay(180);
+  menu.tick();
+  menu.updateButtonsNonBlocking();
 }
