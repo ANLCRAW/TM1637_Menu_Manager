@@ -16,13 +16,16 @@
 #define BTN_DOWN  0x200
 
 struct ProjectSettings {
-  int32_t dmxAddress = 1;
-  int32_t brightness = 7;
-  int32_t speed = 25;
+  int32_t dmxAddress;
+  int32_t brightness;
+  int32_t speed;
+
+  ProjectSettings(int32_t address = 1, int32_t bright = 7, int32_t speedValue = 25)
+    : dmxAddress(address), brightness(bright), speed(speedValue) {}
 };
 
 ProjectSettings settings;
-ProjectSettings storedSettings = {10, 5, 30};
+ProjectSettings storedSettings(10, 5, 30);
 
 bool loadSetting(const char* key, int32_t& valueOut) {
   if (strcmp(key, "address") == 0) { valueOut = storedSettings.dmxAddress; return true; }

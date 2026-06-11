@@ -394,6 +394,19 @@ bool MenuObject::saveValueToStorage(bool clearDirty) {
         return false;
     }
 
+    // If the user supplied a load callback, check the stored value first. When
+    // it already equals the current clamped value, skip the physical write to
+    // extend EEPROM/NVS/flash lifetime and simply mark the value clean.
+    if (_loadCallback) {
+        int32_t stored = *_value;
+        if (_loadCallback(_storageKey, stored) && clampValue(stored) == *_value) {
+            if (clearDirty) {
+                _valueDirty = false;
+            }
+            return false;
+        }
+    }
+
     if (!_saveCallback(_storageKey, *_value)) {
         return false;
     }

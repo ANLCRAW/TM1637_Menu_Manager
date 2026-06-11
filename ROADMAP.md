@@ -80,6 +80,20 @@ This roadmap tracks planned and completed improvements for the TM1637 Menu Manag
   - `saveAllValuesToStorage()`
   - `loadAllValuesFromStorage()`
 
+## v2.1.1 - Storage safety and documentation completeness - Completed
+
+- Added a README example for `configureIdleJump()`.
+- Added `examples/idleJump/IdleJump.cpp`.
+- Compared the public header/API with the README and expanded the API reference so helpers such as `MenuObject::getValue()` are documented.
+- Added `MenuManager::configureStorageArea()` for Arduino/AVR EEPROM projects that need to reserve a non-overlapping storage window.
+- Extended `configureUseStorage()` with optional EEPROM start offset and size arguments.
+- Made automatic storage skip physical NVS/EEPROM writes when the stored value is already identical. This extends flash/EEPROM lifetime.
+- Made custom `bindStorage()` saving skip writes when a load callback confirms the stored value is already identical.
+- Kept ESP32 storage isolated by NVS namespace.
+- Added namespace-tagged EEPROM records so two menu managers can share the same reserved EEPROM window without reading each other's records.
+- Added documentation explaining that EEPROM has no global allocator and that users should reserve a dedicated EEPROM range when other code also uses EEPROM.
+- Cleaned version metadata and examples for v2.1.1.
+
 ## v2.2.0 - Possible larger API cleanup
 
 - Separate display adapter interface so the menu core can support other small displays.

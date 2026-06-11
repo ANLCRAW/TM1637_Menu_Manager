@@ -67,7 +67,7 @@ public:
     bool getStopAtMaxBeforeWrap() const;
     void clearValueWrapLock();
 
-    // v2.1.0 lightweight storage binding. The callbacks can wrap Preferences,
+    // v2.1.x lightweight storage binding. The callbacks can wrap Preferences,
     // EEPROM, NVS, SD, LittleFS, or any project-owned settings object.
     void bindStorage(const char* key,
                      MenuValueLoadCallback loadCallback,

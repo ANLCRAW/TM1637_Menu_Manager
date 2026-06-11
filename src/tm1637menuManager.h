@@ -14,10 +14,10 @@
 #include <EEPROM.h>
 #endif
 
-#define TM1637_MENU_MANAGER_VERSION "2.1.0"
+#define TM1637_MENU_MANAGER_VERSION "2.1.1"
 #define TM1637_MENU_MANAGER_VERSION_MAJOR 2
 #define TM1637_MENU_MANAGER_VERSION_MINOR 1
-#define TM1637_MENU_MANAGER_VERSION_PATCH 0
+#define TM1637_MENU_MANAGER_VERSION_PATCH 1
 
 #ifndef TM1637_MENU_MAX_DEPTH
 #define TM1637_MENU_MAX_DEPTH 8
@@ -33,6 +33,10 @@
 
 #ifndef TM1637_MENU_EEPROM_SIZE
 #define TM1637_MENU_EEPROM_SIZE 512
+#endif
+
+#ifndef TM1637_MENU_EEPROM_OFFSET
+#define TM1637_MENU_EEPROM_OFFSET 0
 #endif
 
 #ifndef TM1637_MENU_DEBUG
@@ -140,11 +144,17 @@ public:
     uint8_t saveAllValuesToStorage(bool clearDirty = true);
     uint8_t loadAllValuesFromStorage();
 
-    // v2.1.0 patch: automatic internal storage backend. ESP32 uses NVS
+    // v2.1.1: automatic internal storage backend. ESP32 uses NVS
     // Preferences; Arduino/AVR uses EEPROM records. When enabled, values are
     // loaded by configureUseStorage(..., loadNow=true) and dirty values are
     // saved automatically when the user leaves a value item.
-    void configureUseStorage(bool enabled, const char* storageNamespace = "tm1637menu", bool loadNow = true);
+    void configureUseStorage(bool enabled,
+                             const char* storageNamespace = "tm1637menu",
+                             bool loadNow = true,
+                             uint16_t eepromStartOffset = TM1637_MENU_EEPROM_OFFSET,
+                             uint16_t eepromSize = TM1637_MENU_EEPROM_SIZE);
+    void configureStorageArea(uint16_t eepromStartOffset,
+                              uint16_t eepromSize = TM1637_MENU_EEPROM_SIZE);
     bool getUseStorage() const;
     void configureShowTemporaryMessageOnSave(const char* text = "SAVE",
                                              uint16_t durationMs = 700,
@@ -288,6 +298,8 @@ private:
     bool _useStorage;
     bool _storageReady;
     char _storageNamespace[16];
+    uint16_t _eepromStartOffset;
+    uint16_t _eepromSize;
     bool _showSaveMessage;
     char _saveMessage[TM1637_MENU_TEXT_CACHE_SIZE];
     uint16_t _saveMessageDurationMs;
@@ -324,6 +336,7 @@ private:
     bool ensureStorageReady();
     bool writeDefaultStorage(uint32_t hash, int32_t value);
     bool readDefaultStorage(uint32_t hash, int32_t& valueOut);
+    bool storedDefaultValueMatches(uint32_t hash, int32_t value);
     uint32_t storageHashForItem(MenuObject* target) const;
     bool storageHashForItemRecursive(MenuObject* parent, MenuObject* target, uint32_t hash, uint32_t& hashOut) const;
     static uint32_t storageHashUpdate(uint32_t hash, const char* text);

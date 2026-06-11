@@ -2,6 +2,31 @@
 
 All notable changes to TM1637 Menu Manager are documented here.
 
+## [2.1.1] - 10-06-2026
+
+### Added
+
+- Added `MenuManager::configureStorageArea()` to reserve a bounded EEPROM window for menu records.
+- Extended `MenuManager::configureUseStorage()` with optional EEPROM start offset and size arguments.
+- Added `examples/idleJump/IdleJump.cpp` showing `configureIdleJump()` reset, jump-to-menu, and dark-screen modes.
+- Added `examples/getAccelerationSteps/GetAccelerationSteps.cpp` to keep the acceleration example available in the package.
+- Expanded the README with a more complete API reference, including getters such as `MenuObject::getValue()`.
+
+### Changed
+
+- Bumped version macros and metadata to `2.1.1`.
+- Automatic storage now checks the stored value before writing. If the value is already identical, the library marks the value clean but skips the physical NVS/EEPROM write.
+- Custom storage via `bindStorage()` now also skips saving when a load callback confirms the stored value is already identical.
+- ESP32 storage remains isolated by the configured NVS namespace.
+- Arduino/AVR EEPROM storage now uses namespace-tagged records and only scans/writes inside the configured EEPROM storage area.
+- Auto-save on leaving a dirty value item is handled inside the library for both built-in button handling and direct `exitMenu()` calls.
+- Documentation now explains how to prevent NVS/EEPROM collisions with other code by using a project-specific namespace and EEPROM window.
+
+### Compatibility
+
+- Existing `configureUseStorage(true)` sketches still compile.
+- For Arduino/AVR projects that also use EEPROM elsewhere, reserve a dedicated range with `configureUseStorage(true, "myFixtureMenu", true, 128, 256)` or `configureStorageArea(128, 256)`.
+
 ## [2.1.0] - 10-06-2026
 
 ### Added

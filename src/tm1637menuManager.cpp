@@ -47,6 +47,8 @@ MenuManager::MenuManager(TM1637* display, MenuObject* rootMenu)
       _temporaryReturnToMenu(true),
       _useStorage(false),
       _storageReady(false),
+      _eepromStartOffset(TM1637_MENU_EEPROM_OFFSET),
+      _eepromSize(TM1637_MENU_EEPROM_SIZE),
       _showSaveMessage(false),
       _saveMessageDurationMs(700),
       _saveMessageDot(MENU_DOT_NONE) {
@@ -182,6 +184,14 @@ bool MenuManager::exitMenu() {
 
     if (!_currentMenu) {
         return false;
+    }
+
+    // If the currently selected leaf is a dirty value item, automatic storage
+    // saves it silently when leaving that value item. If the backend already
+    // contains the same value, v2.1.1 marks it clean without another flash write.
+    MenuObject* selectedBeforeExit = getCurrentMenu();
+    if (_useStorage && selectedBeforeExit && selectedBeforeExit->isValueItem() && selectedBeforeExit->isValueDirty()) {
+        saveValueWithStorage(selectedBeforeExit, true, true);
     }
 
     _indexStack[_menuStackPointer] = _currentIndex;
@@ -440,12 +450,22 @@ uint8_t MenuManager::loadAllValuesFromStorage() {
     return changed;
 }
 
-void MenuManager::configureUseStorage(bool enabled, const char* storageNamespace, bool loadNow) {
+void MenuManager::configureUseStorage(bool enabled,
+                                      const char* storageNamespace,
+                                      bool loadNow,
+                                      uint16_t eepromStartOffset,
+                                      uint16_t eepromSize) {
     _useStorage = enabled;
+    configureStorageArea(eepromStartOffset, eepromSize);
+
     if (storageNamespace && storageNamespace[0] != '\0') {
         strncpy(_storageNamespace, storageNamespace, sizeof(_storageNamespace) - 1);
         _storageNamespace[sizeof(_storageNamespace) - 1] = '\0';
     }
+
+    // Re-open ESP32 Preferences if storage is configured again with another
+    // namespace. EEPROM uses the bounded storage area configured above.
+    _storageReady = false;
 
     if (!_useStorage) {
         return;
@@ -454,6 +474,11 @@ void MenuManager::configureUseStorage(bool enabled, const char* storageNamespace
     if (ensureStorageReady() && loadNow) {
         loadAllValuesFromStorage();
     }
+}
+
+void MenuManager::configureStorageArea(uint16_t eepromStartOffset, uint16_t eepromSize) {
+    _eepromStartOffset = eepromStartOffset;
+    _eepromSize = eepromSize;
 }
 
 bool MenuManager::getUseStorage() const {
@@ -1172,12 +1197,26 @@ bool MenuManager::saveValueWithStorage(MenuObject* item, bool clearDirty, bool s
     }
 
     bool saved = false;
+    bool unchanged = false;
+
     if (item->hasStorageBinding()) {
         saved = item->saveValueToStorage(clearDirty);
+        // MenuObject::saveValueToStorage() returns false when a load callback
+        // proves the stored value is already identical. In that case it still
+        // marks the value clean when requested.
+        unchanged = !item->isValueDirty();
     } else if (_useStorage && ensureStorageReady()) {
-        saved = writeDefaultStorage(storageHashForItem(item), item->getValue());
-        if (saved && clearDirty) {
-            item->markValueClean();
+        uint32_t hash = storageHashForItem(item);
+        unchanged = storedDefaultValueMatches(hash, item->getValue());
+        if (unchanged) {
+            if (clearDirty) {
+                item->markValueClean();
+            }
+        } else {
+            saved = writeDefaultStorage(hash, item->getValue());
+            if (saved && clearDirty) {
+                item->markValueClean();
+            }
         }
     }
 
@@ -1219,7 +1258,7 @@ bool MenuManager::ensureStorageReady() {
     _storageReady = _preferences.begin(_storageNamespace, false);
 #else
     #if defined(ESP8266)
-    EEPROM.begin(TM1637_MENU_EEPROM_SIZE);
+    EEPROM.begin(static_cast<int>(_eepromStartOffset) + static_cast<int>(_eepromSize));
     #endif
     _storageReady = true;
 #endif
@@ -1230,23 +1269,34 @@ bool MenuManager::writeDefaultStorage(uint32_t hash, int32_t value) {
 #if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)
     char key[12];
     snprintf(key, sizeof(key), "m%08lX", static_cast<unsigned long>(hash));
+    if (_preferences.isKey(key) && _preferences.getInt(key, value) == value) {
+        return false; // unchanged: skip physical flash write
+    }
     return _preferences.putInt(key, value) > 0;
 #else
     struct Record {
         uint32_t magic;
+        uint32_t namespaceHash;
         uint32_t hash;
         int32_t value;
     };
-    const uint32_t magic = 0x544D5631UL; // TMV1
+    const uint32_t magic = 0x544D5632UL; // TMV2: namespaced EEPROM record
+    const uint32_t namespaceHash = storageHashUpdate(2166136261UL, _storageNamespace);
     const int recordSize = static_cast<int>(sizeof(Record));
+    const int start = static_cast<int>(_eepromStartOffset);
+    const int end = start + static_cast<int>(_eepromSize);
     int freeOffset = -1;
 
-    for (int offset = 0; offset + recordSize <= TM1637_MENU_EEPROM_SIZE; offset += recordSize) {
+    if (_eepromSize < recordSize) {
+        return false;
+    }
+
+    for (int offset = start; offset + recordSize <= end; offset += recordSize) {
         Record record;
         EEPROM.get(offset, record);
-        if (record.magic == magic && record.hash == hash) {
+        if (record.magic == magic && record.namespaceHash == namespaceHash && record.hash == hash) {
             if (record.value == value) {
-                return true;
+                return false; // unchanged: skip physical EEPROM write
             }
             record.value = value;
             EEPROM.put(offset, record);
@@ -1264,7 +1314,7 @@ bool MenuManager::writeDefaultStorage(uint32_t hash, int32_t value) {
         return false;
     }
 
-    Record record = { magic, hash, value };
+    Record record = { magic, namespaceHash, hash, value };
     EEPROM.put(freeOffset, record);
     #if defined(ESP8266)
     EEPROM.commit();
@@ -1285,22 +1335,35 @@ bool MenuManager::readDefaultStorage(uint32_t hash, int32_t& valueOut) {
 #else
     struct Record {
         uint32_t magic;
+        uint32_t namespaceHash;
         uint32_t hash;
         int32_t value;
     };
-    const uint32_t magic = 0x544D5631UL; // TMV1
+    const uint32_t magic = 0x544D5632UL; // TMV2
+    const uint32_t namespaceHash = storageHashUpdate(2166136261UL, _storageNamespace);
     const int recordSize = static_cast<int>(sizeof(Record));
+    const int start = static_cast<int>(_eepromStartOffset);
+    const int end = start + static_cast<int>(_eepromSize);
 
-    for (int offset = 0; offset + recordSize <= TM1637_MENU_EEPROM_SIZE; offset += recordSize) {
+    if (_eepromSize < recordSize) {
+        return false;
+    }
+
+    for (int offset = start; offset + recordSize <= end; offset += recordSize) {
         Record record;
         EEPROM.get(offset, record);
-        if (record.magic == magic && record.hash == hash) {
+        if (record.magic == magic && record.namespaceHash == namespaceHash && record.hash == hash) {
             valueOut = record.value;
             return true;
         }
     }
     return false;
 #endif
+}
+
+bool MenuManager::storedDefaultValueMatches(uint32_t hash, int32_t value) {
+    int32_t storedValue = 0;
+    return readDefaultStorage(hash, storedValue) && storedValue == value;
 }
 
 uint32_t MenuManager::storageHashForItem(MenuObject* target) const {
