@@ -2,6 +2,23 @@
 
 All notable changes to TM1637 Menu Manager are documented here.
 
+## [2.1.2] - 14-06-2026
+
+### Added
+
+- Added `MenuManager::configureButtonDebounce(uint16_t debounceMs, bool rejectMultiKey)`.
+- Added stable-mask filtering for built-in `TM16xxButtons` polling.
+
+### Fixed
+
+- Prevents a one-poll TM1637 key-scan bounce or ambiguous multi-key scan from being interpreted by action priority order. This fixes cases where a physical UP/DOWN press could briefly act as BACK/ENTER.
+
+### Compatibility
+
+- Existing sketches keep the immediate pre-2.1.2 behavior until `configureButtonDebounce()` is called.
+- Use `configureButtonDebounce(0, false)` to disable filtering explicitly.
+- ENTER/BACK remain edge-triggered and UP/DOWN repeat behavior remains configurable with `configureButtonRepeat()`.
+
 ## [2.1.1] - 10-06-2026
 
 ### Added

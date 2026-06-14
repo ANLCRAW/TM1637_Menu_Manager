@@ -2,7 +2,7 @@
 
 Fast hierarchical menu navigation for Arduino and ESP32 projects using a 4-digit TM1637 display.
 
-Version **2.1.1** keeps the lightweight v2 core, completes the README/API coverage, and improves automatic storage safety.
+Version **2.1.2** keeps the lightweight v2 core, completes the README/API coverage, improves automatic storage safety, and adds stable TM16xx button debouncing.
 
 ---
 
@@ -29,6 +29,7 @@ MenuManager menu(&tm1637, &mainMenu);
 - Fast `nextItem()`, `previousItem()`, `enterMenu()`, and `exitMenu()` navigation.
 - Optional built-in non-blocking `TM16xxButtons` handling.
 - ENTER/BACK edge-triggering in the built-in button helper, so holding ENTER cannot enter/exit repeatedly.
+- Stable button debounce with optional multi-key rejection, so a noisy scan cannot turn one key into another.
 - UP/DOWN hold-repeat support with configurable speed and acceleration.
 - Numeric value binding for settings such as DMX address, brightness, speed, mode, and timeout values.
 - Per-value wrap and pause-before-wrap behavior.
@@ -576,6 +577,7 @@ menu.configureButtonInput(&buttons, ENTER, BACK, UP, DOWN);
 menu.setButtonInputEnabled(true);
 menu.getButtonInputEnabled();
 menu.configureButtonRepeat(450, 120);
+menu.configureButtonDebounce(35, true);
 menu.updateButtonsNonBlocking();
 menu.updateButtonsNonBlocking(pressedMask, millis());
 menu.repeatHeldButton(MENU_BUTTON_UP, isHeld, millis());
@@ -624,6 +626,16 @@ menu.darkScreen();
 menu.showText("done", MENU_DOT_NONE);
 menu.forceRefresh();
 ```
+
+#### Button debounce
+
+For TM1637 keypads, enable stable-mask filtering when a press sometimes appears as a neighbouring key. The feature is opt-in so existing sketches keep the old immediate behavior until this function is called:
+
+```cpp
+menu.configureButtonDebounce(35, true);
+```
+
+`debounceMs` is the time a non-zero key mask must remain unchanged before the menu accepts it. `rejectMultiKey=true` ignores ambiguous scans with more than one key bit set. Use `configureButtonDebounce(0, false)` only when you need the old immediate behavior.
 
 #### Storage
 

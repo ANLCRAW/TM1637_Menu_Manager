@@ -14,10 +14,10 @@
 #include <EEPROM.h>
 #endif
 
-#define TM1637_MENU_MANAGER_VERSION "2.1.1"
+#define TM1637_MENU_MANAGER_VERSION "2.1.2"
 #define TM1637_MENU_MANAGER_VERSION_MAJOR 2
 #define TM1637_MENU_MANAGER_VERSION_MINOR 1
-#define TM1637_MENU_MANAGER_VERSION_PATCH 1
+#define TM1637_MENU_MANAGER_VERSION_PATCH 2
 
 #ifndef TM1637_MENU_MAX_DEPTH
 #define TM1637_MENU_MAX_DEPTH 8
@@ -185,6 +185,21 @@ public:
     bool getButtonInputEnabled() const;
     void configureButtonRepeat(uint16_t firstRepeatMs = 450,
                                uint16_t repeatMs = 120);
+    /**
+     * @brief Configure stable-mask debouncing for built-in TM16xx button polling.
+     *
+     * A TM1637 key scan can occasionally report a neighbouring key for one poll
+     * while the contacts settle. Keeping the mask stable for a short time before
+     * accepting a new press prevents UP/DOWN from being interpreted as BACK or
+     * ENTER. Set debounceMs to 0 to restore the pre-2.1.2 immediate behavior.
+     *
+     * @param debounceMs Time that a non-zero mask must remain unchanged before
+     *                   it is accepted as a button press.
+     * @param rejectMultiKey When true, masks containing more than one pressed
+     *                       key are ignored until a single key is stable.
+     */
+    void configureButtonDebounce(uint16_t debounceMs = 30,
+                                 bool rejectMultiKey = true);
     MenuButtonAction updateButtonsNonBlocking(uint32_t nowMs = millis());
     MenuButtonAction updateButtonsNonBlocking(uint32_t pressedMask, uint32_t nowMs);
     bool repeatHeldButton(MenuButtonAction action, bool isHeld, uint32_t nowMs);
@@ -251,6 +266,12 @@ private:
     bool _buttonInputEnabled;
     uint16_t _buttonFirstRepeatMs;
     uint16_t _buttonRepeatMs;
+    uint16_t _buttonDebounceMs;
+    bool _buttonRejectMultiKey;
+    uint32_t _buttonRawMask;
+    uint32_t _buttonCandidateMask;
+    uint32_t _buttonStableMask;
+    uint32_t _buttonCandidateSinceMs;
     bool _buttonHeld[5];
     uint32_t _buttonPressedAt[5];
     uint32_t _buttonLastRepeatAt[5];
@@ -321,6 +342,8 @@ private:
     void fireLeave(MenuObject* item);
     void fireValueChange(MenuObject* item);
     MenuButtonAction actionFromMask(uint32_t pressedMask) const;
+    uint32_t sanitizeButtonMask(uint32_t pressedMask) const;
+    uint32_t debounceButtonMask(uint32_t pressedMask, uint32_t nowMs);
     bool applyButtonAction(MenuButtonAction action, uint32_t nowMs);
     void releaseButtonState();
     bool blinkConditionActive() const;

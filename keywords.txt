@@ -51,6 +51,7 @@ configureButtonInput	KEYWORD2
 setButtonInputEnabled	KEYWORD2
 getButtonInputEnabled	KEYWORD2
 configureButtonRepeat	KEYWORD2
+configureButtonDebounce	KEYWORD2
 updateButtonsNonBlocking	KEYWORD2
 repeatHeldButton	KEYWORD2
 configureScrollingLabels	KEYWORD2

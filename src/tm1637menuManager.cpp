@@ -13,6 +13,12 @@ MenuManager::MenuManager(TM1637* display, MenuObject* rootMenu)
       _buttonInputEnabled(false),
       _buttonFirstRepeatMs(450),
       _buttonRepeatMs(120),
+      _buttonDebounceMs(0),
+      _buttonRejectMultiKey(false),
+      _buttonRawMask(0),
+      _buttonCandidateMask(0),
+      _buttonStableMask(0),
+      _buttonCandidateSinceMs(0),
       _onEnter(nullptr),
       _onLeave(nullptr),
       _onValueChange(nullptr),
@@ -556,12 +562,20 @@ void MenuManager::configureButtonInput(TM16xxButtons* buttons,
     _buttonMasks[MENU_BUTTON_UP] = upMask;
     _buttonMasks[MENU_BUTTON_DOWN] = downMask;
     _buttonInputEnabled = (_buttons != nullptr);
+    _buttonRawMask = 0;
+    _buttonCandidateMask = 0;
+    _buttonStableMask = 0;
+    _buttonCandidateSinceMs = millis();
     releaseButtonState();
 }
 
 void MenuManager::setButtonInputEnabled(bool enabled) {
     _buttonInputEnabled = enabled;
     if (!enabled) {
+        _buttonRawMask = 0;
+        _buttonCandidateMask = 0;
+        _buttonStableMask = 0;
+        _buttonCandidateSinceMs = millis();
         releaseButtonState();
     }
 }
@@ -575,6 +589,16 @@ void MenuManager::configureButtonRepeat(uint16_t firstRepeatMs, uint16_t repeatM
     _buttonRepeatMs = (repeatMs == 0) ? 1 : repeatMs;
 }
 
+void MenuManager::configureButtonDebounce(uint16_t debounceMs, bool rejectMultiKey) {
+    _buttonDebounceMs = debounceMs;
+    _buttonRejectMultiKey = rejectMultiKey;
+    _buttonRawMask = 0;
+    _buttonCandidateMask = 0;
+    _buttonStableMask = 0;
+    _buttonCandidateSinceMs = millis();
+    releaseButtonState();
+}
+
 MenuButtonAction MenuManager::updateButtonsNonBlocking(uint32_t nowMs) {
     if (!_buttonInputEnabled || !_buttons) {
         return MENU_BUTTON_NONE;
@@ -586,6 +610,8 @@ MenuButtonAction MenuManager::updateButtonsNonBlocking(uint32_t pressedMask, uin
     if (!_buttonInputEnabled) {
         return MENU_BUTTON_NONE;
     }
+
+    pressedMask = debounceButtonMask(pressedMask, nowMs);
 
     MenuButtonAction action = actionFromMask(pressedMask);
     if (action == MENU_BUTTON_NONE) {
@@ -1018,6 +1044,62 @@ void MenuManager::fireValueChange(MenuObject* item) {
     if (_onValueChange && item) {
         _onValueChange(*this, item, item->getValue());
     }
+}
+
+uint32_t MenuManager::sanitizeButtonMask(uint32_t pressedMask) const {
+    const uint32_t knownMask = _buttonMasks[MENU_BUTTON_ENTER] |
+                               _buttonMasks[MENU_BUTTON_BACK] |
+                               _buttonMasks[MENU_BUTTON_UP] |
+                               _buttonMasks[MENU_BUTTON_DOWN];
+    pressedMask &= knownMask;
+
+    if (!_buttonRejectMultiKey || pressedMask == 0) {
+        return pressedMask;
+    }
+
+    // TM1637 key scan is effectively single-key for this menu. When two bits
+    // are visible at the same time it is usually contact bounce/noise during
+    // a transition, so do not allow priority order to turn UP into BACK.
+    if ((pressedMask & (pressedMask - 1U)) != 0) {
+        return 0;
+    }
+
+    return pressedMask;
+}
+
+uint32_t MenuManager::debounceButtonMask(uint32_t pressedMask, uint32_t nowMs) {
+    pressedMask = sanitizeButtonMask(pressedMask);
+
+    if (_buttonDebounceMs == 0) {
+        _buttonRawMask = pressedMask;
+        _buttonCandidateMask = pressedMask;
+        _buttonStableMask = pressedMask;
+        _buttonCandidateSinceMs = nowMs;
+        return pressedMask;
+    }
+
+    if (pressedMask == 0) {
+        _buttonRawMask = 0;
+        _buttonCandidateMask = 0;
+        _buttonStableMask = 0;
+        _buttonCandidateSinceMs = nowMs;
+        return 0;
+    }
+
+    if (pressedMask != _buttonCandidateMask) {
+        _buttonRawMask = pressedMask;
+        _buttonCandidateMask = pressedMask;
+        _buttonCandidateSinceMs = nowMs;
+        return _buttonStableMask;
+    }
+
+    _buttonRawMask = pressedMask;
+    if (_buttonStableMask != _buttonCandidateMask &&
+        static_cast<uint32_t>(nowMs - _buttonCandidateSinceMs) >= _buttonDebounceMs) {
+        _buttonStableMask = _buttonCandidateMask;
+    }
+
+    return _buttonStableMask;
 }
 
 MenuButtonAction MenuManager::actionFromMask(uint32_t pressedMask) const {
